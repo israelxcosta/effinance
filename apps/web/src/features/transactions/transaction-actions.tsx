@@ -17,6 +17,7 @@ import { TransferSheet, type TransferMode, type TransferSheetState } from '@/fea
 import { useAnticipateInstallments, useDeleteTransaction, useSetPaid, useSetReceipt } from './api';
 import { IS_DESKTOP } from '@/lib/demo';
 import { desktopBridge } from '@/desktop/bridge';
+import { receiptPlace, warnReceiptDrive } from '@/desktop/receipt-toast';
 import { ScopeDialog } from './scope-dialog';
 import { TransactionSheet, type TransactionSheetState, type TxKind } from './transaction-sheet';
 import { toastError } from '@/lib/notify';
@@ -201,9 +202,8 @@ export function TransactionActionsProvider({ children }: { children: ReactNode }
             id: tx.id,
             receipt: { folder: saved.folder, fileName: saved.fileName, mimeType: saved.mimeType, size: saved.size, inDrive: saved.drive === 'saved' },
           });
-          const where = `Comprovantes\\${saved.folder}${saved.drive === 'saved' ? ' e no Google Drive' : ''}`;
-          toast.success(`Comprovante salvo em ${where}`);
-          if (saved.drive === 'failed') toast.warning('Não foi possível enviar o comprovante ao Google Drive; a cópia no computador ficou salva.');
+          toast.success(`Comprovante salvo em ${receiptPlace(saved)}`);
+          warnReceiptDrive(saved);
           if (options.pay && !tx.paid) {
             if (!tx.accountId) setPayTarget(tx);
             else await applyPaid(tx, true);

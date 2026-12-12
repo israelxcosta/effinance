@@ -7,7 +7,7 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, safeStorage, sessi
 import { BackupService, type RestoreSource } from './backup-service';
 import { GoogleDrive } from './drive';
 import { LocalBackups, readBackupText } from './local-backups';
-import { LocalReceipts, MAX_RECEIPT_BYTES } from './receipts';
+import { LocalReceipts, MAX_RECEIPT_BYTES, ReceiptSync } from './receipts';
 import { APP_URL, SCHEME, serveAsset } from './protocol';
 import { externalUrl, isAppUrl, isPermissionAllowed, isTrustedSender, parseRestoreSource, stringArg } from './security';
 import { Store, type Encryptor } from './store';
@@ -143,11 +143,17 @@ app.whenReady().then(async () => {
   const drive = new GoogleDrive({ store, openExternal: (url) => shell.openExternal(url), defaultClient: builtInClient });
   const local = new LocalBackups(join(app.getPath('documents'), 'Effinance', 'Backups'));
   const backup = new BackupService({ store, local, drive, getSnapshot: requestSnapshot });
+  const receipts = new LocalReceipts(join(app.getPath('documents'), 'Effinance', 'Comprovantes'));
+  const receiptSync = new ReceiptSync({ store, local: receipts, drive });
 
   handle('desktop:master-key', () => store.secrets().masterKey);
   handle('backup:status', () => backup.status());
   handle('backup:set-password', (password) => backup.setPassword(stringArg(password, MAX_ARG)));
-  handle('backup:run', () => backup.run());
+  handle('backup:run', async () => {
+    const status = await backup.run();
+    await receiptSync.flush().catch((e: unknown) => console.error('[effinance] receipt flush failed', e));
+    return status;
+  });
   handle('backup:list', () => backup.list());
   handle('backup:open-folder', async () => {
     local.list(); // creates the folder
@@ -180,13 +186,16 @@ app.whenReady().then(async () => {
   });
   handle('drive:status', () => drive.status());
   handle('drive:configure', (id, secret) => drive.configure(stringArg(id, MAX_ARG), stringArg(secret, MAX_ARG)));
-  handle('drive:connect', () => drive.connect());
+  handle('drive:connect', async () => {
+    const status = await drive.connect();
+    void receiptSync.flush().catch((e: unknown) => console.error('[effinance] receipt flush failed', e));
+    return status;
+  });
   handle('drive:disconnect', () => drive.disconnect());
 
   // Payment receipts: Documentos\Effinance\Comprovantes\MM-AAAA and, when connected, the same
   // folders in the Google Drive (Effinance > Comprovantes > MM-AAAA). The page sends the bytes and the
   // bill's due date/description; the name and folder are built here, never taken as a path.
-  const receipts = new LocalReceipts(join(app.getPath('documents'), 'Effinance', 'Comprovantes'));
   handle('receipt:save', async (raw) => {
     const input = (raw ?? {}) as Record<string, unknown>;
     if (!(input.bytes instanceof Uint8Array) || input.bytes.byteLength > MAX_RECEIPT_BYTES) throw new Error('Comprovante inválido.');
@@ -196,18 +205,12 @@ app.whenReady().then(async () => {
       dueDate: stringArg(input.dueDate, 10),
       description: stringArg(input.description, 200),
     });
-    let drive_: 'saved' | 'off' | 'failed' = 'off';
-    if (drive.status().connected) {
-      try {
-        await drive.uploadFile(['Effinance', 'Comprovantes', saved.folder], saved.fileName, saved.mimeType, input.bytes);
-        drive_ = 'saved';
-      } catch (e) {
-        console.error('[effinance] receipt upload to Drive failed', e);
-        drive_ = 'failed';
-      }
-    }
-    return { ...saved, drive: drive_ };
+    const sync = await receiptSync.upload(saved, input.bytes);
+    if (sync.driveError) console.error('[effinance] receipt upload to Drive failed:', sync.driveError);
+    return { ...saved, ...sync };
   });
+  handle('receipt:status', () => receiptSync.status());
+  handle('receipt:flush', () => receiptSync.flush());
   handle('receipt:open', async (folder, fileName) => {
     const error = await shell.openPath(receipts.pathOf(stringArg(folder, 10), stringArg(fileName, 260)));
     if (error) throw new Error(error);
@@ -222,7 +225,10 @@ app.whenReady().then(async () => {
     window.webContents.send('desktop:closing');
     console.info('[effinance] backup on close: start');
     const timeout = new Promise((resolve) => setTimeout(resolve, CLOSE_BACKUP_TIMEOUT_MS));
-    const run = backup.run().then(
+    const run = backup
+      .run()
+      .then(() => receiptSync.flush())
+      .then(
       () => console.info('[effinance] backup on close: done'),
       (e: unknown) => console.error('[effinance] backup on close failed', e),
     );

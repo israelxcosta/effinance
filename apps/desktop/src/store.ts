@@ -25,6 +25,9 @@ export interface Settings {
   lastBackupAt?: string;
   lastError?: string | null;
   driveFolderId?: string;
+  /** Receipts saved here but not yet in the Google Drive (offline, disconnected or refused). */
+  pendingReceipts?: { folder: string; fileName: string }[];
+  receiptDriveError?: string | null;
 }
 
 /** Atomic write: a crash mid-write never leaves a half file. */

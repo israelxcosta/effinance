@@ -13,6 +13,7 @@ import { useAccounts } from '@/features/accounts/api';
 import { useCategories } from '@/features/categories/api';
 import { CategoryPicker, type CategoryValue } from '@/features/categories/category-picker';
 import { desktopBridge } from '@/desktop/bridge';
+import { receiptPlace, warnReceiptDrive } from '@/desktop/receipt-toast';
 import { IS_DESKTOP } from '@/lib/demo';
 import { toastError } from '@/lib/notify';
 import { cn } from '@/lib/utils';
@@ -147,8 +148,8 @@ function PayForm({ tx, onDone }: { tx: Transaction; onDone: () => void }) {
             id: tx.id,
             receipt: { folder: saved.folder, fileName: saved.fileName, mimeType: saved.mimeType, size: saved.size, inDrive: saved.drive === 'saved' },
           });
-          where = ` · comprovante em Comprovantes\\${saved.folder}${saved.drive === 'saved' ? ' e no Drive' : ''}`;
-          if (saved.drive === 'failed') toast.warning('O comprovante não foi enviado ao Google Drive; a cópia no computador ficou salva.');
+          where = ` · comprovante em ${receiptPlace(saved)}`;
+          warnReceiptDrive(saved);
         } catch (error) {
           toastError(error);
         }

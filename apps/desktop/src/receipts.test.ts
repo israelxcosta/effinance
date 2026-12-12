@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { LocalReceipts, MAX_RECEIPT_BYTES, ReceiptError, receiptExtension, receiptFileName, receiptFolder, safeName } from './receipts';
+import { LocalReceipts, MAX_RECEIPT_BYTES, ReceiptError, ReceiptSync, receiptExtension, receiptFileName, receiptFolder, safeName } from './receipts';
 
 const pdf = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d]);
 
@@ -53,5 +53,43 @@ describe('receipts', () => {
     const base = { originalName: 'a.pdf', dueDate: '2026-12-10', description: 'x' };
     expect(() => receipts.save({ ...base, bytes: new Uint8Array() })).toThrow(ReceiptError);
     expect(() => receipts.save({ ...base, bytes: new Uint8Array(MAX_RECEIPT_BYTES + 1) })).toThrow(ReceiptError);
+  });
+
+  it('queues receipts the Drive did not get and sends them later', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'receipts-'));
+    const local = new LocalReceipts(root);
+    let settings: { pendingReceipts?: { folder: string; fileName: string }[]; receiptDriveError?: string | null } = {};
+    const store = { settings: () => settings, updateSettings: (p: typeof settings) => void (settings = { ...settings, ...p }) };
+    const uploaded: string[] = [];
+    let connected = false;
+    let failing = false;
+    const drive = {
+      status: () => ({ connected }),
+      uploadFile: async (path: string[], name: string) => {
+        if (failing) throw new Error('O Google Drive respondeu com erro (403).');
+        uploaded.push(`${path.join('/')}/${name}`);
+        return 'id';
+      },
+    };
+    const sync = new ReceiptSync({ store, local, drive });
+    const save = (description: string) => {
+      const saved = local.save({ bytes: pdf, originalName: 'a.pdf', dueDate: '2026-12-10', description });
+      return sync.upload(saved, pdf);
+    };
+
+    // Drive not connected: kept on the computer, queued.
+    expect(await save('Gás')).toEqual({ drive: 'off', driveError: null });
+    // Connected but refusing: queued with the reason.
+    connected = true;
+    failing = true;
+    expect(await save('Água')).toEqual({ drive: 'failed', driveError: 'O Google Drive respondeu com erro (403).' });
+    expect(sync.status()).toEqual({ pending: 2, lastError: 'O Google Drive respondeu com erro (403).' });
+
+    // Back online: "Enviar agora" / next backup sends both, in Effinance/Comprovantes/12-2026.
+    failing = false;
+    expect(await sync.flush()).toEqual({ pending: 0, lastError: null });
+    expect(uploaded).toEqual(['Effinance/Comprovantes/12-2026/2026-12-10 Gás.pdf', 'Effinance/Comprovantes/12-2026/2026-12-10 Água.pdf']);
+    expect(await save('Luz')).toEqual({ drive: 'saved', driveError: null });
+    expect(sync.status().pending).toBe(0);
   });
 });

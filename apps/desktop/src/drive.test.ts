@@ -22,7 +22,8 @@ function fakeGoogle() {
   const fakeFetch = (async (input: string | URL | Request, init: RequestInit = {}) => {
     const url = new URL(String(input));
     const method = init.method ?? 'GET';
-    const body = typeof init.body === 'string' ? init.body : undefined;
+    // Binary uploads (receipts) arrive as bytes: latin1 keeps every byte as one character.
+    const body = typeof init.body === 'string' ? init.body : init.body instanceof Uint8Array ? Buffer.from(init.body).toString('latin1') : undefined;
     calls.push({ method, url: url.toString(), body });
     if (url.href === 'https://oauth2.googleapis.com/token') {
       const form = new URLSearchParams(body);
@@ -41,7 +42,12 @@ function fakeGoogle() {
       const q = url.searchParams.get('q')!;
       const parent = /'([^']+)' in parents/.exec(q)?.[1];
       const list = [...files.entries()]
-        .filter(([, f]) => (parent ? f.parents?.includes(parent) : q.includes(`name = '${f.name}'`) && f.mimeType?.includes('folder')))
+        .filter(([, f]) => {
+          const named = /name = '([^']+)'/.exec(q)?.[1];
+          if (named && f.name !== named) return false;
+          if (parent === 'root') return !f.parents || f.parents.includes('root');
+          return parent ? Boolean(f.parents?.includes(parent)) : Boolean(f.mimeType?.includes('folder'));
+        })
         .map(([id, f]) => ({ id, name: f.name, size: String(f.text?.length ?? 0) }));
       return json({ files: list });
     }
@@ -51,9 +57,11 @@ function fakeGoogle() {
       return json({ id });
     }
     if (url.pathname.endsWith('/upload/drive/v3/files') && method === 'POST') {
-      const [, meta, text] = /\r\n\r\n(\{.*?\})\r\n--[^\r]+\r\nContent-Type: text\/plain; charset=UTF-8\r\n\r\n([\s\S]*)\r\n--/.exec(body!)!;
+      const [, meta, , text] = /\r\n\r\n(\{.*?\})\r\n--[^\r]+\r\nContent-Type: ([^\r]+)\r\n\r\n([\s\S]*)\r\n--/.exec(body!)!;
       const id = `f${++seq}`;
-      files.set(id, { ...JSON.parse(meta!), text });
+      // Binary bodies were read as latin1: the JSON metadata is UTF-8.
+      const metaText = init.body instanceof Uint8Array ? Buffer.from(meta!, 'latin1').toString('utf8') : meta!;
+      files.set(id, { ...JSON.parse(metaText), text });
       return json({ id });
     }
     if (fileId && method === 'PATCH') {
@@ -118,6 +126,34 @@ describe('Google Drive', () => {
 
     expect(await drive.disconnect()).toEqual({ configured: true, connected: false, email: null });
     expect(google.calls.some((c) => c.url.startsWith('https://oauth2.googleapis.com/revoke?token=rt-1'))).toBe(true);
+  });
+
+  it('uploads a receipt into Effinance/Comprovantes/MM-AAAA, creating each folder once', async () => {
+    const google = fakeGoogle();
+    const store = new Store(mkdtempSync(join(tmpdir(), 'effinance-drive-')), enc);
+    store.updateSecrets({ driveRefreshToken: 'rt-1' });
+    const drive = new GoogleDrive({ store, fetch: google.fetch, openExternal: async () => undefined, defaultClient: { id: CLIENT_ID, secret: 's' } });
+    // The backup folder already exists at the root: it must not be mistaken for "Effinance".
+    await drive.list();
+    const pdf = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x00, 0xff, 0x0d, 0x0a, 0x80]);
+    const a = await drive.uploadFile(['Effinance', 'Comprovantes', '12-2026'], '2026-12-10 Conta de Gás.pdf', 'application/pdf', pdf);
+    await drive.uploadFile(['Effinance', 'Comprovantes', '12-2026'], '2026-12-15 Internet.pdf', 'application/pdf', pdf);
+    await drive.uploadFile(['Effinance', 'Comprovantes', '01-2027'], '2027-01-05 Água.pdf', 'application/pdf', pdf);
+
+    const folders = [...google.files.entries()].filter(([, f]) => f.mimeType === 'application/vnd.google-apps.folder');
+    const byName = (n: string) => folders.filter(([, f]) => f.name === n);
+    expect(byName('Effinance')).toHaveLength(1);
+    expect(byName('Comprovantes')).toHaveLength(1);
+    expect(byName('12-2026')).toHaveLength(1);
+    expect(byName('01-2027')).toHaveLength(1);
+    const [effinanceId] = byName('Effinance')[0]!;
+    const [receiptsId, receipts] = byName('Comprovantes')[0]!;
+    expect(receipts.parents).toEqual([effinanceId]);
+    expect(byName('12-2026')[0]![1].parents).toEqual([receiptsId]);
+    const file = google.files.get(a)!;
+    expect(file).toMatchObject({ name: '2026-12-10 Conta de Gás.pdf', parents: [byName('12-2026')[0]![0]] });
+    // Every byte arrives (no text re-encoding of the PDF).
+    expect(Buffer.from(file.text!, 'latin1')).toEqual(Buffer.from(pdf));
   });
 
   it('uses the OAuth client built into the installer when none was typed', () => {

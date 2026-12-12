@@ -12,7 +12,14 @@ import { Modal } from '@/components/ui/dialog';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Field, Input } from '@/components/ui/input';
 import { PasswordInput } from '@/features/auth/pages/login';
-import { desktopBridge, type BackupEntry, type BackupStatus, type DriveStatus, type RestoreSource } from './bridge';
+import {
+  desktopBridge,
+  type BackupEntry,
+  type BackupStatus,
+  type DriveStatus,
+  type ReceiptSyncStatus,
+  type RestoreSource,
+} from './bridge';
 import { restoreBackup } from './runtime';
 
 const MIN_PASSWORD = 8;
@@ -190,7 +197,7 @@ export function DriveCard({ onChange, className }: { onChange?: () => Promise<vo
                 {' '}como <span className="font-semibold">{status.email}</span>
               </>
             ) : null}
-            . Os backups ficam na pasta “Effinance Backups”.
+            . Os backups ficam na pasta “Effinance Backups” e os comprovantes em “Effinance › Comprovantes”.
           </span>
           <Button variant="ghost" size="sm" onClick={() => void act(() => desktopBridge().drive.disconnect(), 'Google Drive desconectado.')}>
             <LogOut /> Desconectar
@@ -235,6 +242,7 @@ export function DriveCard({ onChange, className }: { onChange?: () => Promise<vo
           </form>
         </details>
       ) : null}
+      {status?.connected ? <ReceiptQueue /> : null}
     </Card>
   );
 }
@@ -332,4 +340,38 @@ export function useBackupEntries() {
   const reload = useCallback(async () => setEntries(await desktopBridge().backup.list().catch(() => [])), []);
   useEffect(() => void reload(), [reload]);
   return { entries, reload };
+}
+
+/** Receipts saved on this computer that the Google Drive did not get yet, with "Enviar agora". */
+function ReceiptQueue() {
+  const [queue, setQueue] = useState<ReceiptSyncStatus | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    void desktopBridge().receipts.status().then(setQueue).catch(() => setQueue(null));
+  }, []);
+  if (!queue || queue.pending === 0) return null;
+  async function send() {
+    setBusy(true);
+    try {
+      const next = await desktopBridge().receipts.flush();
+      setQueue(next);
+      if (next.pending === 0) toast.success('Comprovantes enviados ao Google Drive.');
+      else toast.error(`Ainda não foi possível enviar: ${next.lastError ?? 'erro desconhecido'}`);
+    } catch (e) {
+      toast.error(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg bg-warning-soft px-4 py-3 text-label">
+      <span>
+        {queue.pending === 1 ? '1 comprovante aguardando envio ao Drive' : `${queue.pending} comprovantes aguardando envio ao Drive`}
+        {queue.lastError ? <span className="block text-xs text-muted">Último erro: {queue.lastError}</span> : null}
+      </span>
+      <Button variant="outline" size="sm" onClick={() => void send()} loading={busy}>
+        Enviar agora
+      </Button>
+    </div>
+  );
 }

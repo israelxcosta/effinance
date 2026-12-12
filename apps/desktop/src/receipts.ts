@@ -2,7 +2,7 @@
 // folder per month of the bill's due date. Only PDFs and pictures; names come from the bill, never
 // from a path the page sends.
 
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 export const RECEIPT_TYPES: Record<string, string> = {
@@ -93,5 +93,96 @@ export class LocalReceipts {
     const path = join(this.root, folder, fileName);
     if (!existsSync(path)) throw new ReceiptError('O arquivo do comprovante não está mais nesta pasta.');
     return path;
+  }
+
+  read(folder: string, fileName: string): Uint8Array {
+    const path = this.pathOf(folder, fileName);
+    if (statSync(path).size > MAX_RECEIPT_BYTES) throw new ReceiptError('O comprovante passa de 15 MB.');
+    return new Uint8Array(readFileSync(path));
+  }
+}
+
+/** What ReceiptSync needs of the store and of the Google Drive client. */
+export interface ReceiptSyncDeps {
+  store: {
+    settings(): { pendingReceipts?: { folder: string; fileName: string }[]; receiptDriveError?: string | null };
+    updateSettings(patch: { pendingReceipts?: { folder: string; fileName: string }[]; receiptDriveError?: string | null }): void;
+  };
+  local: LocalReceipts;
+  drive: {
+    status(): { connected: boolean };
+    uploadFile(path: string[], name: string, mimeType: string, bytes: Uint8Array): Promise<string>;
+  };
+}
+
+export interface ReceiptSyncStatus {
+  /** Receipts waiting to go to the Google Drive. */
+  pending: number;
+  lastError: string | null;
+}
+
+export const DRIVE_RECEIPTS_PATH = ['Effinance', 'Comprovantes'];
+
+/**
+ * Copies receipts to the Google Drive (Effinance > Comprovantes > MM-AAAA). A receipt that could not
+ * go now (no internet, Drive disconnected or refusing) waits in a queue and is sent again on the
+ * next backup, when the Drive is connected, or from "Enviar agora".
+ */
+export class ReceiptSync {
+  constructor(private readonly deps: ReceiptSyncDeps) {}
+
+  status(): ReceiptSyncStatus {
+    const s = this.deps.store.settings();
+    return { pending: s.pendingReceipts?.length ?? 0, lastError: s.receiptDriveError ?? null };
+  }
+
+  /** Right after saving one: sends it, or queues it. */
+  async upload(saved: { folder: string; fileName: string; mimeType: string }, bytes: Uint8Array): Promise<{ drive: 'saved' | 'off' | 'failed'; driveError: string | null }> {
+    if (!this.deps.drive.status().connected) {
+      this.enqueue(saved);
+      return { drive: 'off', driveError: null };
+    }
+    try {
+      await this.deps.drive.uploadFile([...DRIVE_RECEIPTS_PATH, saved.folder], saved.fileName, saved.mimeType, bytes);
+      this.deps.store.updateSettings({ receiptDriveError: null });
+      return { drive: 'saved', driveError: null };
+    } catch (e) {
+      const error = e instanceof Error ? e.message : String(e);
+      this.enqueue(saved);
+      this.deps.store.updateSettings({ receiptDriveError: error });
+      return { drive: 'failed', driveError: error };
+    }
+  }
+
+  /** Sends the queued receipts (a missing local file leaves the queue: there is nothing to send). */
+  async flush(): Promise<ReceiptSyncStatus> {
+    if (!this.deps.drive.status().connected) return this.status();
+    const queue = [...(this.deps.store.settings().pendingReceipts ?? [])];
+    const left: { folder: string; fileName: string }[] = [];
+    let lastError: string | null = null;
+    for (const item of queue) {
+      let bytes: Uint8Array;
+      try {
+        bytes = this.deps.local.read(item.folder, item.fileName);
+      } catch {
+        continue;
+      }
+      try {
+        const ext = receiptExtension(item.fileName);
+        await this.deps.drive.uploadFile([...DRIVE_RECEIPTS_PATH, item.folder], item.fileName, RECEIPT_TYPES[ext]!, bytes);
+      } catch (e) {
+        lastError = e instanceof Error ? e.message : String(e);
+        left.push(item);
+      }
+    }
+    this.deps.store.updateSettings({ pendingReceipts: left, receiptDriveError: lastError });
+    return this.status();
+  }
+
+  private enqueue(item: { folder: string; fileName: string }) {
+    const queue = this.deps.store.settings().pendingReceipts ?? [];
+    if (!queue.some((q) => q.folder === item.folder && q.fileName === item.fileName)) {
+      this.deps.store.updateSettings({ pendingReceipts: [...queue, { folder: item.folder, fileName: item.fileName }] });
+    }
   }
 }

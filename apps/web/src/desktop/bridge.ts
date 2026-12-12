@@ -42,6 +42,14 @@ export interface SavedReceipt {
   size: number;
   /** Google Drive copy: saved, not connected, or failed (the local file is kept). */
   drive: 'saved' | 'off' | 'failed';
+  /** Why the Drive refused it ("failed"): it waits in a queue and is sent again later. */
+  driveError: string | null;
+}
+
+export interface ReceiptSyncStatus {
+  /** Receipts saved here but not yet in the Google Drive. */
+  pending: number;
+  lastError: string | null;
 }
 
 export interface DesktopBridge {
@@ -69,6 +77,9 @@ export interface DesktopBridge {
   receipts: {
     save(input: { bytes: Uint8Array; originalName: string; dueDate: string; description: string }): Promise<SavedReceipt>;
     open(folder: string, fileName: string): Promise<void>;
+    status(): Promise<ReceiptSyncStatus>;
+    /** Sends the queued receipts now. */
+    flush(): Promise<ReceiptSyncStatus>;
   };
   /** The shell asks for the database snapshot (backup on close, "Fazer backup agora"). */
   onSnapshotRequest(handler: () => Promise<string>): void;

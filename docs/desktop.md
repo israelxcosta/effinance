@@ -58,7 +58,9 @@ No botão direito do 👎 (ou no menu "…" do lançamento): **Pagar e anexar co
 uma imagem (JPG, PNG, WEBP, até 15 MB), salva em **Documentos\Effinance\Comprovantes\MM-AAAA** (mês do
 vencimento; "AAAA-MM-DD Descrição.pdf", sem sobrescrever) e, com o Google Drive conectado, também em
 **Effinance › Comprovantes › MM-AAAA** no Drive. O lançamento guarda só onde está o arquivo (clipe na
-linha); "Ver comprovante" abre o arquivo. Só no app Windows: o navegador não grava em pastas.
+linha); "Ver comprovante" abre o arquivo. Se o Drive não estiver conectado ou recusar o envio, o comprovante entra numa
+fila e é reenviado no próximo backup, ao conectar o Drive ou em **Configurações › Backup › Enviar
+agora** (o card do Google Drive mostra quantos aguardam e o último erro). Só no app Windows: o navegador não grava em pastas.
 
 ## Google Drive: Entrar com Google
 
