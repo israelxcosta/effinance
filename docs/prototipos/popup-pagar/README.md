@@ -1,4 +1,4 @@
-# Protótipo: popup único de pagamento (aguardando aprovação)
+# Protótipo: popup único de pagamento (implementado em 2026-12-12)
 
 Pedido (2026-12-12): ao clicar no 👎, abrir um popup com todas as opções de pagamento, em vez de pagar
 direto ou do menu de botão direito.

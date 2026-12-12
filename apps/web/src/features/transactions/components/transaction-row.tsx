@@ -1,5 +1,6 @@
-import type { ReactNode } from 'react';
-import { Copy, CreditCard, Ellipsis, FastForward, FileDown, FileX, HandCoins, Landmark, Paperclip, Pencil, ThumbsDown, ThumbsUp, Trash2 } from 'lucide-react';
+import { useState } from 'react';
+import { PayPopover } from './pay-popover';
+import { Copy, CreditCard, Ellipsis, FastForward, FileDown, FileX, Landmark, Paperclip, Pencil, ThumbsDown, ThumbsUp, Trash2 } from 'lucide-react';
 import {
   FREQUENCY_LABELS,
   TRANSACTION_ORIGIN_LABELS,
@@ -17,11 +18,6 @@ import { CategoryIcon } from '@/components/ui/category-icon';
 import { Money } from '@/components/ui/misc';
 import { PaidToggle } from '@/components/ui/paid-toggle';
 import {
-  ContextMenu,
-  ContextMenuContent,
-  ContextMenuItem,
-  ContextMenuLabel,
-  ContextMenuTrigger,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -136,6 +132,7 @@ export function TransactionRow({ tx, amount, trailing, showDue = true, muted }: 
   // Investment sale results are statement lines, not transactions: nothing to pay, edit or delete.
   const saleLine = Boolean(tx.investmentSaleId);
   const readOnly = Boolean(actions.readOnlyReason) || saleLine;
+  const [payOpen, setPayOpen] = useState(false);
   const Main = readOnly ? 'div' : 'button';
   return (
     <div className="@container">
@@ -153,16 +150,17 @@ export function TransactionRow({ tx, amount, trailing, showDue = true, muted }: 
             <CreditCard className="size-4" />
           </span>
         ) : (
-          <PayContextMenu tx={tx}>
+          <PayPopover tx={tx} open={payOpen} onOpenChange={setPayOpen}>
             <PaidToggle
               paid={tx.paid}
               kind={tx.type}
               loading={actions.savingPaidId === tx.id}
               disabled={Boolean(actions.readOnlyReason)}
               disabledReason={actions.readOnlyReason ?? undefined}
-              onToggle={(paid) => actions.togglePaid(tx, paid)}
+              // 👎 → the pay popup (amount, date, account, interest, receipt); 👍 → back to pending.
+              onToggle={(paid) => (paid ? setPayOpen(true) : actions.togglePaid(tx, false))}
             />
-          </PayContextMenu>
+          </PayPopover>
         )
       ) : (
         <PaidToggle paid={tx.paid} kind="transfer" disabled disabledReason={tx.paid ? 'Efetivada' : 'Agendada'} onToggle={() => undefined} />
@@ -221,41 +219,13 @@ export function TransactionRow({ tx, amount, trailing, showDue = true, muted }: 
         <Money value={signed} tone={amountTone} signed className="text-title" />
         {trailing}
       </div>
-      {saleLine ? <span className="size-8 shrink-0" aria-hidden /> : <RowMenu tx={tx} />}
+      {saleLine ? <span className="size-8 shrink-0" aria-hidden /> : <RowMenu tx={tx} onPay={() => setPayOpen(true)} />}
     </div>
     </div>
   );
 }
 
-/** Right-click (long-press on touch) on 👎: pay the planned amount or another one. */
-function PayContextMenu({ tx, children }: { tx: Transaction; children: ReactNode }) {
-  const actions = useTransactionActions();
-  if (tx.paid || actions.readOnlyReason || tx.type === 'transfer') return <>{children}</>;
-  const income = tx.type === 'income';
-  return (
-    <ContextMenu>
-      <ContextMenuTrigger asChild>
-        <span className="inline-flex shrink-0">{children}</span>
-      </ContextMenuTrigger>
-      <ContextMenuContent>
-        <ContextMenuLabel>{income ? 'Receber' : 'Pagar'}</ContextMenuLabel>
-        <ContextMenuItem icon={<ThumbsUp />} onSelect={() => actions.togglePaid(tx, true)}>
-          {income ? 'Receber' : 'Pagar'} {formatBRL(tx.amount)}
-        </ContextMenuItem>
-        <ContextMenuItem icon={<HandCoins />} onSelect={() => actions.payOtherAmount(tx)}>
-          {income ? 'Receber outro valor…' : 'Pagar outro valor…'}
-        </ContextMenuItem>
-        {actions.canAttachReceipts ? (
-          <ContextMenuItem icon={<Paperclip />} onSelect={() => actions.attachReceipt(tx, { pay: true })}>
-            {income ? 'Receber e anexar comprovante…' : 'Pagar e anexar comprovante…'}
-          </ContextMenuItem>
-        ) : null}
-      </ContextMenuContent>
-    </ContextMenu>
-  );
-}
-
-export function RowMenu({ tx }: { tx: Transaction }) {
+export function RowMenu({ tx, onPay }: { tx: Transaction; onPay?: () => void }) {
   const actions = useTransactionActions();
   const isCardPurchase = Boolean(tx.creditCardId) && tx.type !== 'transfer';
   // Every item changes data; keep the column width so rows stay aligned.
@@ -281,28 +251,15 @@ export function RowMenu({ tx }: { tx: Transaction }) {
           </DropdownMenuItem>
         ) : null}
         {tx.type !== 'transfer' && !isCardPurchase ? (
-          <DropdownMenuItem
-            icon={tx.paid ? <ThumbsDown /> : <ThumbsUp />}
-            onSelect={() => actions.togglePaid(tx, !tx.paid)}
-          >
-            {tx.paid
-              ? tx.type === 'income'
-                ? 'Marcar como a receber'
-                : 'Marcar como pendente'
-              : tx.type === 'income'
-                ? 'Marcar como recebido'
-                : 'Marcar como pago'}
-          </DropdownMenuItem>
-        ) : null}
-        {tx.type !== 'transfer' && !isCardPurchase && !tx.paid ? (
-          <DropdownMenuItem icon={<HandCoins />} onSelect={() => actions.payOtherAmount(tx)}>
-            {tx.type === 'income' ? 'Receber outro valor…' : 'Pagar outro valor…'}
-          </DropdownMenuItem>
-        ) : null}
-        {tx.type !== 'transfer' && !isCardPurchase && !tx.paid && actions.canAttachReceipts ? (
-          <DropdownMenuItem icon={<Paperclip />} onSelect={() => actions.attachReceipt(tx, { pay: true })}>
-            {tx.type === 'income' ? 'Receber e anexar comprovante…' : 'Pagar e anexar comprovante…'}
-          </DropdownMenuItem>
+          tx.paid ? (
+            <DropdownMenuItem icon={<ThumbsDown />} onSelect={() => actions.togglePaid(tx, false)}>
+              {tx.type === 'income' ? 'Marcar como a receber' : 'Marcar como pendente'}
+            </DropdownMenuItem>
+          ) : (
+            <DropdownMenuItem icon={<ThumbsUp />} onSelect={() => (onPay ? onPay() : actions.togglePaid(tx, true))}>
+              {tx.type === 'income' ? 'Receber…' : 'Pagar…'}
+            </DropdownMenuItem>
+          )
         ) : null}
         {tx.receipt && actions.canAttachReceipts ? (
           <DropdownMenuItem icon={<FileDown />} onSelect={() => actions.openReceipt(tx)}>
