@@ -29,5 +29,22 @@ overrides:
   '@esbuild-kit/core-utils>esbuild': ^0.25.0
   # GHSA-g3hv-75wg-m249 (minimatch <11.0.1, ReDoS). Build-time only: electron-builder (apps/desktop)
   # globs its own file patterns.
-  'app-builder-lib>minimatch': ^11.0.1
-  '@electron/universal>minimatch': ^11.0.1
+  # GHSA-3924-r96c-gp9w (minimatch <=11.0.9) raised the floor to 11.0.10.
+  'app-builder-lib>minimatch': ^11.0.10
+  '@electron/universal>minimatch': ^11.0.10
+  # GHSA-ghv9-86vm-4v8m / GHSA-m6qr-m48x-3xhh / GHSA-w3gc-668g-rf8f (cross-spawn <7.1.0, command and
+  # argument injection on Windows). electron-builder spawns its tools through it on the Windows CI.
+  cross-spawn: ^7.1.2
+  # 2026-12 node-tar advisories (tar <8.0.0, the GHSA-25mm-r35j-6hgm family). electron-builder
+  # extracts its downloaded tools with tar.extract({ file, cwd, strip }), unchanged in tar 8; node-gyp
+  # (via @electron/rebuild) never runs here (electron-builder.yml: npmRebuild: false).
+  tar: ^8.1.6
+
+# Accepted advisories (build-time only, no fixed version the dependent can use):
+auditConfig:
+  ignoreGhsas:
+    # glob <=14.0.5, absolute `ignore` pattern bypassed when `root` is set. Only @electron/asar 3.4.1
+    # (pinned by electron-builder 26) uses glob 7 there, with our own fixed patterns; glob 14 has
+    # another API (asar promisifies the callback form), so it cannot be overridden. Drop this when
+    # electron-builder moves to @electron/asar 4.
+    - GHSA-c6wh-w8c3-cv3g
