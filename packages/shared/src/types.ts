@@ -115,6 +115,8 @@ export interface CreditCard {
   availableLimit: number;
   /** Invoice that receives purchases made today. */
   currentInvoice: InvoiceSummary;
+  /** Earlier invoices (closed or overdue) still with unpaid purchases, oldest first. */
+  pendingInvoices: InvoiceSummary[];
 }
 
 export interface Invoice extends InvoiceSummary {

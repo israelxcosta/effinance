@@ -52,6 +52,10 @@ diário no fim. Seja curto: o arquivo inteiro entra no contexto. Detalhes ficam 
 - "Recorrente" sem quantidade (vazio ou 0) é uma série sem fim; a opção "Fixa mensal" saiu do
   formulário.
 - Compra no cartão só fica "vencida" quando a fatura vence, não na data da compra.
+- **Decisão do usuário (2026-12-12):** despesa do cartão é reconhecida na **data do pagamento da
+  fatura (vencimento)**, não na data da compra: cada parcela entra nas categorias, no dashboard, nos
+  relatórios e em Contas a pagar no mês de vencimento da sua fatura (`recognizedDate`). A data da
+  compra continua sendo a mostrada na linha.
 - **Decisão do usuário (2026-11-26):** compras parceladas entram nos relatórios e nas categorias **mês a
   mês, pelas parcelas** (regime de caixa): 1.000 em 5x = 200/mês em Vestuário, não 1.000 na compra.
   Nada de chave "pela compra / pelas parcelas" por enquanto (foi proposta e adiada). Despesas comuns
@@ -306,3 +310,5 @@ diário no fim. Seja curto: o arquivo inteiro entra no contexto. Detalhes ficam 
 - 2026-12-12: comprovante que não foi ao Drive (desconectado ou recusado) agora entra numa fila (settings.pendingReceipts) reenviada no backup ao fechar, em "Fazer backup agora", ao conectar o Drive e em "Enviar agora" (card do Drive mostra pendentes e último erro); avisos dizem o motivo. Teste do envio binário em pastas aninhadas.
 - 2026-12-12: Drive unificado: **Effinance › Backups** e **Effinance › Comprovantes** (igual a Documentos\Effinance). A pasta antiga "Effinance Backups" (raiz) é renomeada e movida para dentro de Effinance no primeiro uso, com os backups; configuração nova `driveBackupFolderId`.
 - 2026-12-12: formulário de lançamento: com status Pago (app Windows) aparece "Anexar comprovante", salvo junto ao criar/editar (sem passar pelo popup). Parcelado: "Começar na parcela" (`startInstallment`): compra antiga lançada depois cria só da parcela N em diante, com número e datas contados da compra; sugere a parcela do mês atual (mensal) até a pessoa mudar.
+- 2026-12-12: card "Gastos no cartão" do dashboard mostra a **fatura a pagar** (a mais antiga fechada/vencida com saldo, com selo do status) e, abaixo, a aberta; antes mostrava só a aberta e não batia com a fatura vencida. Tela Cartões usa a mesma regra ("Faturas a pagar"). API: `pendingInvoices` no cartão.
+- 2026-12-12: compras no cartão passam a contar no vencimento da fatura em relatórios, dashboard e filtros de período (decisão acima).

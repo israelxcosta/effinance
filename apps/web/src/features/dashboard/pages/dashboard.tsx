@@ -16,6 +16,7 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import {
+  INVOICE_STATUS_LABELS,
   formatBRL,
   formatMonthKey,
   formatPercent,
@@ -27,6 +28,8 @@ import {
 import { Card, CardHeader } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { BankLogo } from '@/components/ui/bank-logo';
+import { Badge } from '@/components/ui/badge';
+import { INVOICE_TONE, invoiceAmount, invoiceToPay } from '@/features/cards/pages/cards';
 import { EmptyState } from '@/components/ui/empty-state';
 import { ErrorState, StatPill } from '@/components/ui/misc';
 import { KpiCard } from '@/components/ui/kpi-card';
@@ -385,7 +388,7 @@ function CardsUsage({ d, loading }: { d: DashboardResponse | undefined; loading:
   const cards = (d?.cards ?? []).filter((c) => !c.archived);
   return (
     <Card className="p-5">
-      <CardHeader title="Gastos no cartão de crédito" subtitle="Fatura atual e uso do limite" icon={<CardIcon />} />
+      <CardHeader title="Gastos no cartão de crédito" subtitle="Fatura a pagar e uso do limite" icon={<CardIcon />} />
       <div className="mt-4 flex flex-col gap-4">
         {loading ? (
           <SkeletonRows rows={2} />
@@ -394,12 +397,27 @@ function CardsUsage({ d, loading }: { d: DashboardResponse | undefined; loading:
         ) : (
           cards.slice(0, 4).map((c) => {
             const usage = c.limit ? c.usedLimit / c.limit : 0;
+            const inv = invoiceToPay(c);
+            const open = c.currentInvoice;
             return (
-              <Link key={c.id} to={`/cartoes/${c.id}`} className="group block">
+              <Link key={c.id} to={`/cartoes/${c.id}?fatura=${inv.month}`} className="group block">
                 <div className="flex items-center gap-2.5">
                   <BankLogo bank={c.bank} size="sm" />
-                  <span className="flex-1 truncate text-label font-semibold">{c.name}</span>
-                  <span className="tabular text-label font-semibold">{formatBRL(c.currentInvoice.total)}</span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-label font-semibold">{c.name}</span>
+                    <span className="flex items-center gap-1.5 text-2xs text-muted">
+                      Fatura {formatMonthKey(inv.month, 'short')}
+                      <Badge tone={INVOICE_TONE[inv.status]}>{INVOICE_STATUS_LABELS[inv.status]}</Badge>
+                    </span>
+                  </span>
+                  <span className="text-right">
+                    <span className="tabular block text-label font-semibold">{formatBRL(invoiceAmount(inv))}</span>
+                    {inv !== open && open.total > 0 ? (
+                      <span className="tabular block text-2xs text-muted">
+                        aberta {formatMonthKey(open.month, 'short')} {formatBRL(open.total)}
+                      </span>
+                    ) : null}
+                  </span>
                 </div>
                 <ProgressBar value={usage} size="sm" className="mt-2" tone={usage > 0.9 ? 'danger' : usage > 0.7 ? 'warning' : 'brand'} />
                 <p className="mt-1 text-2xs text-muted">

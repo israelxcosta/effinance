@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, lte, or, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, lte, or, sql } from 'drizzle-orm';
 import {
   addMonthKey,
   formatMonthKey,
@@ -102,6 +102,27 @@ export async function toCreditCards(db: DbExecutor, rows: CreditCardRow[]): Prom
 
   const currentMonths = rows.map((r) => getInvoiceForPurchase(now, r.closingDay, r.dueDay).month);
   const totals = await invoiceTotals(db, ids, [...new Set(currentMonths)]);
+  // Earlier invoices with something left to pay (the overdue/closed ones the user still owes).
+  const unpaidMonths = await db
+    .selectDistinct({ cardId: transactions.creditCardId, month: transactions.invoiceMonth })
+    .from(transactions)
+    .where(
+      and(
+        eq(transactions.type, 'expense'),
+        eq(transactions.paid, false),
+        inArray(transactions.creditCardId, ids),
+        isNotNull(transactions.invoiceMonth),
+      ),
+    );
+  const pendingMonths = new Map<string, MonthKey[]>();
+  rows.forEach((row, i) => {
+    const months = unpaidMonths
+      .filter((u) => u.cardId === row.id && u.month && u.month < currentMonths[i]!)
+      .map((u) => u.month as MonthKey)
+      .sort();
+    pendingMonths.set(row.id, months);
+  });
+  const pendingTotals = await invoiceTotals(db, ids, [...new Set([...pendingMonths.values()].flat())]);
 
   return rows.map((row, i) => {
     const usedLimit = usedMap.get(row.id) ?? 0;
@@ -121,6 +142,9 @@ export async function toCreditCards(db: DbExecutor, rows: CreditCardRow[]): Prom
       usedLimit,
       availableLimit: row.limit - usedLimit,
       currentInvoice: buildInvoiceSummary(row, month, totals.get(`${row.id}:${month}`), now),
+      pendingInvoices: (pendingMonths.get(row.id) ?? []).map((m) =>
+        buildInvoiceSummary(row, m, pendingTotals.get(`${row.id}:${m}`), now),
+      ),
     };
   });
 }

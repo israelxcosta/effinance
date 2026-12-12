@@ -15,6 +15,7 @@ import {
 } from '@effinance/shared';
 import type { z } from 'zod';
 import type { DbExecutor } from '../../db/client';
+import { recognizedDate } from './recognition';
 import { creditCards, recurrences, transactions, type NewTransactionRow, type RecurrenceTemplate } from '../../db/schema';
 import { today } from '../../lib/clock';
 import { ValidationError } from '../../lib/errors';
@@ -73,8 +74,9 @@ function buildFilters(workspaceId: string, q: TransactionQuery): SQL[] {
   const now = today();
   const where: SQL[] = [eq(transactions.workspaceId, workspaceId)];
   if (q.type) where.push(eq(transactions.type, q.type));
-  if (q.from) where.push(gte(transactions.date, q.from));
-  if (q.to) where.push(lte(transactions.date, q.to));
+  // Card purchases fall in the period of their invoice due date (when they are paid), like the reports.
+  if (q.from) where.push(gte(recognizedDate, q.from));
+  if (q.to) where.push(lte(recognizedDate, q.to));
   if (q.status === 'paid') where.push(eq(transactions.paid, true));
   if (q.status === 'pending') where.push(eq(transactions.paid, false));
   if (q.status === 'overdue') where.push(overdueCondition(now));

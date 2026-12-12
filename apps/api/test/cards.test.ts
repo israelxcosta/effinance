@@ -54,14 +54,39 @@ describe('credit cards', () => {
     // today = 2026-10-20; Nubank closes on 3 and is due on 10.
     await buy(nubankCard, '2026-10-02', 10000); // invoice 2026-10, due 10/10 → overdue
     await buy(nubankCard, '2026-10-15', 20000); // invoice 2026-11, due 10/11 → not overdue yet
+    // Card purchases are listed in the month their invoice is due (when they are paid).
     const list = await c.get('/transactions?type=expense&from=2026-10-01&to=2026-10-31');
-    expect(list.body.items.map((t: any) => [t.amount, t.overdue])).toEqual([
-      [10000, true],
-      [20000, false],
-    ]);
+    expect(list.body.items.map((t: any) => [t.amount, t.overdue])).toEqual([[10000, true]]);
     expect(list.body.summary).toMatchObject({ overdue: 10000, overdueCount: 1 });
+    const november = await c.get('/transactions?type=expense&from=2026-11-01&to=2026-11-30');
+    expect(november.body.items.map((t: any) => [t.amount, t.date, t.overdue])).toEqual([[20000, '2026-10-15', false]]);
     const overdue = await c.get('/transactions?status=overdue');
     expect(overdue.body.items.map((t: any) => t.amount)).toEqual([10000]);
+  });
+
+  it('recognizes card purchases in reports on the invoice due date', async () => {
+    // today = 2026-10-20; Nubank closes on 3 and is due on 10.
+    await buy(nubankCard, '2026-09-20', 7000); // invoice 2026-10 (due 10/10)
+    await buy(nubankCard, '2026-10-15', 90000, { recurrenceKind: 'installment', installments: 3 }); // 2026-11..2027-01
+
+    const months = (await c.get('/dashboard?month=2026-11')).body.monthly;
+    const expense = Object.fromEntries(months.map((m: any) => [m.month, m.expense]));
+    expect(expense).toMatchObject({ '2026-09': 0, '2026-10': 7000, '2026-11': 30000 });
+    expect((await c.get('/dashboard?month=2026-11')).body.expensesByCategory.reduce((a: number, x: any) => a + x.amount, 0)).toBe(30000);
+
+    const report = (await c.get('/reports/categories?from=2026-09-01&to=2027-01-31&type=expense&granularity=month')).body;
+    expect(report.periods.map((p: any, i: number) => [p.key, report.totals[i]])).toEqual([
+      ['2026-09', 0],
+      ['2026-10', 7000],
+      ['2026-11', 30000],
+      ['2026-12', 30000],
+      ['2027-01', 30000],
+    ]);
+
+    // The card shows the overdue October invoice as pending, besides the open one.
+    const nu = (await c.get('/credit-cards')).body.find((x: any) => x.id === nubankCard);
+    expect(nu.pendingInvoices.map((i: any) => [i.month, i.unpaidTotal, i.status])).toEqual([['2026-10', 7000, 'overdue']]);
+    expect(nu.currentInvoice).toMatchObject({ month: '2026-11', total: 30000 });
   });
 
   it('assigns purchases to invoices by closing day', async () => {

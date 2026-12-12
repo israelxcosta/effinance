@@ -125,8 +125,11 @@ com a própria Aplicação, vinculada por `purchaseId` (migração 0011); retira
   delas vence (não pela data da compra).
 - **Fatura**: identificada pelo mês de vencimento. Compra entra na primeira fatura cujo fechamento é
   posterior à data da compra. Pagar a fatura marca as compras como pagas e cria a transferência.
-- **Relatórios por competência** (categorias, contatos, comparação, visão geral) usam `date` e
-  incluem compras no cartão; **fluxo de caixa** usa a data efetiva e só movimentos de contas, com
+  O cartão traz `currentInvoice` (a que recebe compras hoje) e `pendingInvoices` (anteriores ainda
+  com saldo a pagar, mais antiga primeiro).
+- **Relatórios por competência** (categorias, contatos, comparação, visão geral, resumo mensal do
+  dashboard e filtro de período de `/transactions`) usam `date`, exceto compras no cartão, que contam
+  no **vencimento da fatura** (`recognizedDate`, `modules/transactions/recognition.ts`); **fluxo de caixa** usa a data efetiva e só movimentos de contas, com
   faturas pendentes projetadas no vencimento.
 
 ---

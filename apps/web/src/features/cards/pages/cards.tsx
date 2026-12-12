@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { CreditCard as CardIcon, Ellipsis, Pencil, Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
-import { INVOICE_STATUS_LABELS, formatBRL, formatDateBR, formatMonthKey, type CreditCard } from '@effinance/shared';
+import { INVOICE_STATUS_LABELS, formatBRL, formatDateBR, formatMonthKey, type CreditCard, type InvoiceSummary } from '@effinance/shared';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -27,6 +27,16 @@ import { usePermissions, WriteGate } from '@/features/auth/permissions';
 
 export const INVOICE_TONE = { open: 'brand', closed: 'warning', paid: 'success', overdue: 'danger' } as const;
 
+/** The invoice the user should look at: the oldest one still unpaid (closed/overdue), else the open one. */
+export function invoiceToPay(card: CreditCard): InvoiceSummary {
+  return card.pendingInvoices[0] ?? card.currentInvoice;
+}
+
+/** What is still owed on an invoice already closed, or the running total of the open one. */
+export function invoiceAmount(inv: InvoiceSummary): number {
+  return inv.status === 'open' ? inv.total : inv.unpaidTotal;
+}
+
 export default function CardsPage() {
   const readOnly = !usePermissions().canWrite;
   const cards = useCards();
@@ -39,7 +49,10 @@ export default function CardsPage() {
   const list = (cards.data ?? []).filter((c) => !c.archived);
   const totalLimit = list.reduce((s, c) => s + c.limit, 0);
   const used = list.reduce((s, c) => s + c.usedLimit, 0);
-  const currentInvoices = list.reduce((s, c) => s + c.currentInvoice.unpaidTotal, 0);
+  const currentInvoices = list.reduce(
+    (s, c) => s + c.currentInvoice.unpaidTotal + c.pendingInvoices.reduce((a, i) => a + i.unpaidTotal, 0),
+    0,
+  );
 
   return (
     <div className="flex flex-col gap-5">
@@ -60,7 +73,7 @@ export default function CardsPage() {
         <MiniStat label="Limite total" value={formatBRL(totalLimit)} />
         <MiniStat label="Limite utilizado" value={formatBRL(used)} tone="danger" hint={totalLimit ? `${Math.round((used / totalLimit) * 100)}% do limite` : undefined} />
         <MiniStat label="Disponível" value={formatBRL(Math.max(0, totalLimit - used))} tone="success" />
-        <MiniStat label="Faturas atuais" value={formatBRL(currentInvoices)} tone="brand" />
+        <MiniStat label="Faturas a pagar" value={formatBRL(currentInvoices)} tone="brand" />
       </div>
 
       {cards.isPending ? (
@@ -82,7 +95,7 @@ export default function CardsPage() {
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           {list.map((c) => {
             const usage = c.limit ? c.usedLimit / c.limit : 0;
-            const inv = c.currentInvoice;
+            const inv = invoiceToPay(c);
             return (
               <Card key={c.id} className="flex flex-col gap-4 p-4">
                 <Link to={`/cartoes/${c.id}`} className="block transition-transform hover:-translate-y-0.5" aria-label={`Abrir ${c.name}`}>
@@ -101,7 +114,7 @@ export default function CardsPage() {
                       Fatura {formatMonthKey(inv.month, 'short')}
                       <Badge tone={INVOICE_TONE[inv.status]}>{INVOICE_STATUS_LABELS[inv.status]}</Badge>
                     </p>
-                    <p className="tabular mt-0.5 text-lg font-semibold">{formatBRL(inv.total)}</p>
+                    <p className="tabular mt-0.5 text-lg font-semibold">{formatBRL(invoiceAmount(inv))}</p>
                     <p className="text-2xs text-subtle">
                       Fecha {formatDateBR(inv.closingDate).slice(0, 5)} · vence {formatDateBR(inv.dueDate).slice(0, 5)}
                     </p>
@@ -139,7 +152,7 @@ export default function CardsPage() {
 
       <CardSheet open={sheet.open} card={sheet.card} onOpenChange={(open) => setSheet((s) => ({ ...s, open }))} />
       {paying ? (
-        <PayInvoiceDialog open={Boolean(paying)} onOpenChange={(o) => !o && setPaying(null)} card={paying} invoice={paying.currentInvoice} />
+        <PayInvoiceDialog open={Boolean(paying)} onOpenChange={(o) => !o && setPaying(null)} card={paying} invoice={invoiceToPay(paying)} />
       ) : null}
       <ConfirmDialog
         open={Boolean(toDelete)}

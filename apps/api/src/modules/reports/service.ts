@@ -38,6 +38,7 @@ import type { DbExecutor } from '../../db/client';
 import { categories, contacts, creditCards, transactions, type CategoryRow } from '../../db/schema';
 import { today } from '../../lib/clock';
 import { ValidationError } from '../../lib/errors';
+import { recognizedDate, recognizedDay, recognizedMonth } from '../transactions/recognition';
 import { countAll, sumOf } from '../../lib/sql';
 import { getAccountOrThrow, getCategoryOrThrow } from '../common/ownership';
 import { balanceAt, cashAccounts, effectOn } from '../statement/service';
@@ -59,12 +60,12 @@ export function reportPeriods(from: ISODate, to: ISODate, granularity: Granulari
   return periods.map((p) => ({ ...p, projected: p.start > now }));
 }
 
-/** income/expense, competence (date) basis, optionally only paid. */
+/** income/expense, competence basis (card purchases on their invoice due date), optionally only paid. */
 function competenceWhere(workspaceId: string, from: ISODate, to: ISODate, status: 'all' | 'paid', type?: 'income' | 'expense') {
   return and(
     eq(transactions.workspaceId, workspaceId),
     type ? eq(transactions.type, type) : inArray(transactions.type, ['income', 'expense']),
-    between(transactions.date, from, to),
+    between(recognizedDate, from, to),
     status === 'paid' ? eq(transactions.paid, true) : undefined,
   );
 }
@@ -136,7 +137,7 @@ export async function categoryReport(
   const dimension = parent ? transactions.subcategoryId : transactions.categoryId;
 
   const rows = await db
-    .select({ key: dimension, date: transactions.date, amount: sumOf(transactions.amount) })
+    .select({ key: dimension, date: recognizedDay, amount: sumOf(transactions.amount) })
     .from(transactions)
     .where(
       and(
@@ -144,7 +145,7 @@ export async function categoryReport(
         parent ? eq(transactions.categoryId, parent.id) : undefined,
       ),
     )
-    .groupBy(dimension, transactions.date);
+    .groupBy(dimension, recognizedDay);
 
   const cats = await categoryMap(db, workspaceId);
   const seriesMap = new Map<string, number[]>();
@@ -227,7 +228,7 @@ export async function evolutionReport(
   const to = periods[periods.length - 1]!.end;
   await ensureMaterialized(db, workspaceId, to);
 
-  const month = sql<string>`to_char(${transactions.date}, 'YYYY-MM')`;
+  const month = recognizedMonth;
   const rows = await db
     .select({
       type: transactions.type,
@@ -324,13 +325,13 @@ export async function contactReport(
     .select({
       contactId: transactions.contactId,
       type: transactions.type,
-      date: transactions.date,
+      date: recognizedDay,
       amount: sumOf(transactions.amount),
       count: countAll(),
     })
     .from(transactions)
     .where(competenceWhere(workspaceId, q.from, q.to, q.status))
-    .groupBy(transactions.contactId, transactions.type, transactions.date);
+    .groupBy(transactions.contactId, transactions.type, recognizedDay);
 
   const contactIds = [...new Set(rows.map((r) => r.contactId).filter((v): v is string => !!v))];
   const names = contactIds.length

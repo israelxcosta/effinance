@@ -13,6 +13,7 @@ import {
 } from '@effinance/shared';
 import type { DbExecutor } from '../../db/client';
 import { categories, creditCards, transactions } from '../../db/schema';
+import { recognizedDate, recognizedMonth } from '../transactions/recognition';
 import { today } from '../../lib/clock';
 import { countAll, sumOf } from '../../lib/sql';
 import { listAccountsWithBalances } from '../accounts/service';
@@ -23,7 +24,7 @@ import { toCategoryAmounts, toCategoryTotalMap, totalsByCategory } from '../repo
 import { toTransactions } from '../transactions/mapper';
 import { ensureMaterialized } from '../transactions/series';
 
-/** Competence summaries for each month in [first, last]. */
+/** Competence summaries for each month in [first, last] (card purchases on their invoice due date). */
 export async function monthSummaries(
   db: DbExecutor,
   workspaceId: string,
@@ -32,7 +33,7 @@ export async function monthSummaries(
 ): Promise<MonthSummary[]> {
   const rows = await db
     .select({
-      month: sql<string>`to_char(${transactions.date}, 'YYYY-MM')`,
+      month: recognizedMonth,
       type: transactions.type,
       paid: transactions.paid,
       amount: sumOf(transactions.amount),
@@ -42,7 +43,7 @@ export async function monthSummaries(
       and(
         eq(transactions.workspaceId, workspaceId),
         inArray(transactions.type, ['income', 'expense']),
-        between(transactions.date, monthRange(first).from, monthRange(last).to),
+        between(recognizedDate, monthRange(first).from, monthRange(last).to),
       ),
     )
     .groupBy(sql`1`, transactions.type, transactions.paid);
