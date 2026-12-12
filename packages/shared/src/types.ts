@@ -16,6 +16,7 @@ import type {
   TransferKind,
 } from './constants';
 import type { TransactionOrigin } from './integrations';
+import type { TransactionReceipt } from './schemas';
 import type { ISODate, MonthKey } from './utils/dates';
 
 export interface ApiError {
@@ -252,6 +253,8 @@ export interface Transaction {
   origin: TransactionOrigin;
   /** Import batch (file or Open Finance sync) that created the row; undoing the batch removes it. */
   importBatchId: string | null;
+  /** Payment receipt attached in the desktop app (where the file is), when there is one. */
+  receipt: TransactionReceipt | null;
 
   createdAt: string;
   updatedAt: string;

@@ -414,6 +414,28 @@ export const setPaidSchema = z.object({
 });
 export type SetPaidInput = z.infer<typeof setPaidSchema>;
 
+/**
+ * Payment receipt saved by the desktop app (Documentos\\Effinance\\Comprovantes\\MM-AAAA): the
+ * transaction keeps only where it is. The file itself never reaches the API.
+ */
+export const transactionReceiptSchema = z.object({
+  folder: z.string().regex(/^(0[1-9]|1[0-2])-\d{4}$/, { message: 'Pasta inválida' }),
+  fileName: z
+    .string()
+    .trim()
+    .min(5)
+    .max(120)
+    .refine((v) => !/[\\/:*?"<>|\u0000-\u001f]/.test(v) && !v.includes('..'), { message: 'Nome de arquivo inválido' })
+    .refine((v) => /\.(pdf|jpe?g|png|webp)$/i.test(v), { message: 'Tipo de arquivo inválido' }),
+  mimeType: z.enum(['application/pdf', 'image/jpeg', 'image/png', 'image/webp']),
+  size: z.int().min(1).max(15 * 1024 * 1024),
+  /** Also uploaded to the Google Drive (Effinance > Comprovantes > MM-AAAA). */
+  inDrive: z.boolean().default(false),
+});
+export type TransactionReceipt = z.output<typeof transactionReceiptSchema>;
+
+export const setReceiptSchema = z.object({ receipt: transactionReceiptSchema.nullable() });
+
 export const transactionQuerySchema = paginationQuerySchema.extend({
   type: z.enum(['income', 'expense', 'transfer']).optional(),
   from: isoDateSchema.optional(),

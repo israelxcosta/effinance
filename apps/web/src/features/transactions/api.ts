@@ -6,6 +6,7 @@ import type {
   Transaction,
   TransactionInput,
   TransactionListResponse,
+  TransactionReceipt,
   TransactionQuery,
   TransactionUpdateInput,
 } from '@effinance/shared';
@@ -52,6 +53,15 @@ export function useAnticipateInstallments() {
   return useMutation({
     mutationFn: ({ id, input }: { id: string; input: AnticipateInstallmentsInput }) =>
       api<Transaction[]>(`/transactions/${id}/anticipate`, { method: 'POST', body: input }),
+    onSuccess: () => invalidateFinancialData(qc),
+  });
+}
+
+export function useSetReceipt() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, receipt }: { id: string; receipt: TransactionReceipt | null }) =>
+      api<Transaction>(`/transactions/${id}/receipt`, { method: 'PUT', body: { receipt } }),
     onSuccess: () => invalidateFinancialData(qc),
   });
 }

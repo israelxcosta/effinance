@@ -35,6 +35,15 @@ export interface RestorePayload {
 
 export type RestoreSource = { kind: 'local'; date: string } | { kind: 'drive'; id: string } | { kind: 'file' };
 
+export interface SavedReceipt {
+  folder: string;
+  fileName: string;
+  mimeType: 'application/pdf' | 'image/jpeg' | 'image/png' | 'image/webp';
+  size: number;
+  /** Google Drive copy: saved, not connected, or failed (the local file is kept). */
+  drive: 'saved' | 'off' | 'failed';
+}
+
 export interface DesktopBridge {
   version: string;
   /** Hex master key for the field encryption, kept with Windows DPAPI (Electron safeStorage). */
@@ -55,6 +64,11 @@ export interface DesktopBridge {
     configure(clientId: string, clientSecret: string): Promise<DriveStatus>;
     connect(): Promise<DriveStatus>;
     disconnect(): Promise<DriveStatus>;
+  };
+  /** Payment receipts in Documentos\\Effinance\\Comprovantes\\MM-AAAA (and the Drive when connected). */
+  receipts: {
+    save(input: { bytes: Uint8Array; originalName: string; dueDate: string; description: string }): Promise<SavedReceipt>;
+    open(folder: string, fileName: string): Promise<void>;
   };
   /** The shell asks for the database snapshot (backup on close, "Fazer backup agora"). */
   onSnapshotRequest(handler: () => Promise<string>): void;

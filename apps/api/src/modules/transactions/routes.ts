@@ -1,5 +1,6 @@
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import {
+  setReceiptSchema,
   anticipateInstallmentsSchema,
   seriesScopeQuerySchema,
   setPaidSchema,
@@ -15,6 +16,7 @@ import {
   getTransaction,
   listTransactions,
   setPaid,
+  setReceipt,
   updateTransaction,
 } from './service';
 
@@ -39,6 +41,10 @@ export const transactionRoutes: FastifyPluginAsyncZod = async (app) => {
 
   app.patch('/:id/paid', { schema: { params: idParams, body: setPaidSchema } }, async (req) =>
     setPaid(req.db, req.workspaceId, req.params.id, req.body),
+  );
+
+  app.put('/:id/receipt', { schema: { params: idParams, body: setReceiptSchema } }, async (req) =>
+    setReceipt(req.db, req.workspaceId, req.params.id, req.body.receipt),
   );
 
   app.post('/:id/anticipate', { schema: { params: idParams, body: anticipateInstallmentsSchema } }, async (req) =>

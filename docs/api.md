@@ -76,6 +76,7 @@ com a própria Aplicação, vinculada por `purchaseId` (migração 0011); retira
 | POST | `/api/transactions` | `transactionInputSchema` | `Transaction[]` (201) — todas as ocorrências criadas (e todas as partes, se dividido) |
 | PUT | `/api/transactions/:id?scope=one\|future\|all` | `transactionUpdateSchema` | `Transaction` |
 | PATCH | `/api/transactions/:id/paid` | `setPaidSchema` (`amount` opcional: valor efetivamente pago; menor reduz o lançamento, maior cria um lançamento pago com a diferença em "Juros e multas" ou na `differenceCategoryId`) | `Transaction` |
+| PUT | `/api/transactions/:id/receipt` | `setReceiptSchema` (`{ receipt: { folder 'MM-AAAA', fileName, mimeType, size, inDrive } \| null }`) | `Transaction` (só a referência do comprovante salvo pelo app Windows; o arquivo nunca vai à API) |
 | DELETE | `/api/transactions/:id?scope=one\|future\|all` | — | 204 |
 | POST | `/api/transactions/:id/anticipate` | `anticipateInstallmentsSchema` | `Transaction[]` — parcelas antecipadas |
 | GET | `/api/transfers` | `transferQuerySchema` | `Paginated<Transaction>` |

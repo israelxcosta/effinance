@@ -119,6 +119,7 @@ export function toTransaction(row: TransactionRow, refs: RefMaps, now: string = 
     splitGroupId: row.splitGroupId,
     origin: row.origin,
     importBatchId: row.importBatchId,
+    receipt: row.receipt ?? null,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
     category: refCategory(get(refs.categories, row.categoryId)),

@@ -204,6 +204,61 @@ export class GoogleDrive {
     }
   }
 
+  /** Folder ids by path ("Effinance/Comprovantes/12-2026"), found or created once per session. */
+  private readonly folderPaths = new Map<string, string>();
+
+  /** Finds or creates each folder of `path` (["Effinance", "Comprovantes", "12-2026"]) and returns the last one. */
+  private async folderAt(path: string[]): Promise<string> {
+    const key = path.join('/');
+    const cached = this.folderPaths.get(key);
+    if (cached) return cached;
+    let parent = 'root';
+    for (const name of path) {
+      const q = encodeURIComponent(
+        `name = ${driveQueryLiteral(name)} and ${driveQueryLiteral(parent)} in parents and mimeType = 'application/vnd.google-apps.folder' and trashed = false`,
+      );
+      const found = (await (await this.api(`${API}/files?q=${q}&fields=files(id)&spaces=drive`)).json()) as { files: { id: string }[] };
+      let id = found.files[0]?.id;
+      if (!id) {
+        const res = await this.api(`${API}/files?fields=id`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name, mimeType: 'application/vnd.google-apps.folder', parents: [parent] }),
+        });
+        id = ((await res.json()) as { id: string }).id;
+      }
+      parent = id;
+    }
+    this.folderPaths.set(key, parent);
+    return parent;
+  }
+
+  /** Uploads a binary file (a receipt) into `path`, creating the folders that are missing. */
+  async uploadFile(path: string[], name: string, mimeType: string, bytes: Uint8Array): Promise<string> {
+    const send = async () => {
+      const folder = await this.folderAt(path);
+      const boundary = `effinance-${randomBytes(8).toString('hex')}`;
+      const head = Buffer.from(
+        `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({ name, parents: [folder] })}\r\n--${boundary}\r\nContent-Type: ${mimeType}\r\n\r\n`,
+      );
+      const body = Buffer.concat([head, Buffer.from(bytes), Buffer.from(`\r\n--${boundary}--`)]);
+      const res = await this.api(`${UPLOAD}/files?uploadType=multipart&fields=id`, {
+        method: 'POST',
+        headers: { 'Content-Type': `multipart/related; boundary=${boundary}` },
+        body,
+      });
+      return ((await res.json()) as { id: string }).id;
+    };
+    try {
+      return await send();
+    } catch (e) {
+      // A folder deleted in the Drive meanwhile: look the path up again once.
+      if (!(e instanceof DriveError) || e.status !== 404) throw e;
+      this.folderPaths.delete(path.join('/'));
+      return send();
+    }
+  }
+
   async download(id: string): Promise<string> {
     return (await this.api(`${API}/files/${encodeURIComponent(id)}?alt=media`)).text();
   }

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Controller, useForm, useWatch } from 'react-hook-form';
 import { toast } from 'sonner';
 import { Infinity as InfinityIcon, Layers, Repeat, Split, ThumbsDown, ThumbsUp } from 'lucide-react';
@@ -137,9 +137,15 @@ export function TransactionSheet({ state, onOpenChange }: TransactionSheetProps)
   const [pendingUpdate, setPendingUpdate] = useState<TransactionUpdateInput | null>(null);
   const [splitErrors, setSplitErrors] = useState<{ rows: Record<number, SplitRowErrors>; summary?: string }>({ rows: {} });
 
+  // "Pago em" repeats the date while the person hasn't picked another one (changing it never
+  // changes the date). An edited transaction already paid on another day starts detached.
+  const paidAtTouched = useRef(false);
   useEffect(() => {
     if (state.open) {
-      reset(initialValues(state));
+      const t = state.transaction;
+      paidAtTouched.current = Boolean(state.mode === 'edit' && t?.paidAt && t.paidAt !== t.date);
+      const initial = initialValues(state);
+      reset(paidAtTouched.current || initial.paidAt ? initial : { ...initial, paidAt: initial.date });
       setSplitErrors({ rows: {} });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -385,7 +391,8 @@ export function TransactionSheet({ state, onOpenChange }: TransactionSheetProps)
                   label={paidLabel}
                   onClick={() => {
                     setValue('paid', true);
-                    if (!values.paidAt) setValue('paidAt', values.date && values.date < todayISO() ? values.date : todayISO());
+                    if (!paidAtTouched.current) setValue('paidAt', values.date || todayISO());
+                    else if (!values.paidAt) setValue('paidAt', todayISO());
                   }}
                 />
                 <StatusOption
@@ -436,7 +443,7 @@ export function TransactionSheet({ state, onOpenChange }: TransactionSheetProps)
           {values.split ? (
             <>
               <Field label={isCard ? 'Data da compra' : values.paid ? 'Data' : 'Vencimento'} error={formState.errors.date?.message}>
-                <DateInput {...register('date')} />
+                <DateInput {...register('date', { onChange: (e) => !paidAtTouched.current && setValue('paidAt', e.target.value) })} />
               </Field>
               <SplitEditor
                 type={type}
@@ -471,7 +478,7 @@ export function TransactionSheet({ state, onOpenChange }: TransactionSheetProps)
                 />
               </Field>
               <Field label={isCard ? 'Data da compra' : values.paid ? 'Data' : 'Vencimento'} error={formState.errors.date?.message}>
-                <DateInput {...register('date')} />
+                <DateInput {...register('date', { onChange: (e) => !paidAtTouched.current && setValue('paidAt', e.target.value) })} />
               </Field>
             </div>
           )}
@@ -489,7 +496,7 @@ export function TransactionSheet({ state, onOpenChange }: TransactionSheetProps)
             </Field>
             {values.paid && !isCard ? (
               <Field label={type === 'income' ? 'Recebido em' : 'Pago em'} error={formState.errors.paidAt?.message}>
-                <DateInput {...register('paidAt')} />
+                <DateInput {...register('paidAt', { onChange: () => (paidAtTouched.current = true) })} />
               </Field>
             ) : (
               <Field label="Contato" hint="Opcional">

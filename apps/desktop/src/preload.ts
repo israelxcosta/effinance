@@ -34,6 +34,10 @@ contextBridge.exposeInMainWorld('effinanceDesktop', {
     connect: () => invoke('drive:connect'),
     disconnect: () => invoke('drive:disconnect'),
   },
+  receipts: {
+    save: (input: { bytes: Uint8Array; originalName: string; dueDate: string; description: string }) => invoke('receipt:save', input),
+    open: (folder: string, fileName: string) => invoke('receipt:open', folder, fileName),
+  },
   onSnapshotRequest: (handler: () => Promise<string>) => {
     snapshotHandler = handler;
   },

@@ -14,7 +14,9 @@ import { Select } from '@/components/ui/select';
 import { useAccounts } from '@/features/accounts/api';
 import { useDeleteTransfer } from '@/features/transfers/api';
 import { TransferSheet, type TransferMode, type TransferSheetState } from '@/features/transfers/transfer-sheet';
-import { useAnticipateInstallments, useDeleteTransaction, useSetPaid } from './api';
+import { useAnticipateInstallments, useDeleteTransaction, useSetPaid, useSetReceipt } from './api';
+import { IS_DESKTOP } from '@/lib/demo';
+import { desktopBridge } from '@/desktop/bridge';
 import { ScopeDialog } from './scope-dialog';
 import { TransactionSheet, type TransactionSheetState, type TxKind } from './transaction-sheet';
 import { toastError } from '@/lib/notify';
@@ -37,10 +39,23 @@ interface TransactionActions {
   payOtherAmount: (tx: Transaction) => void;
   /** Moves future installments of an installment purchase to today / the current invoice. */
   anticipate: (tx: Transaction) => void;
+  /**
+   * Desktop app only (`canAttachReceipts`): picks a PDF/picture, saves it in
+   * Documentos\\Effinance\\Comprovantes\\MM-AAAA (due date) and links it; `pay` also marks it paid.
+   */
+  attachReceipt: (tx: Transaction, options?: { pay?: boolean }) => void;
+  openReceipt: (tx: Transaction) => void;
+  removeReceipt: (tx: Transaction) => void;
+  canAttachReceipts: boolean;
   /** Id of the transaction whose paid status is being saved. */
   savingPaidId: string | null;
   /** Why the workspace is read-only (viewer role or inactive subscription); null when writable. */
   readOnlyReason: string | null;
+  /**
+   * Account or card the current screen shows ('account:<id>' / 'card:<id>'), set by the statement
+   * and card screens: new entries from the quick bar default to it (transfers leave that account).
+   */
+  setScreenSource: (source: string | null) => void;
 }
 
 const Ctx = createContext<TransactionActions | null>(null);
@@ -57,6 +72,7 @@ export function TransactionActionsProvider({ children }: { children: ReactNode }
   const [payAmountTarget, setPayAmountTarget] = useState<Transaction | null>(null);
   const [anticipateTarget, setAnticipateTarget] = useState<Transaction | null>(null);
   const [savingPaidId, setSavingPaidId] = useState<string | null>(null);
+  const [screenSource, setScreenSource] = useState<string | null>(null);
   const txSheetUsed = useStickyTrue(txSheet.open);
   const transferSheetUsed = useStickyTrue(transferSheet.open);
 
@@ -75,17 +91,21 @@ export function TransactionActionsProvider({ children }: { children: ReactNode }
   const openTransaction = useCallback(
     (o: OpenTransactionOptions) => {
       if (blocked()) return;
-      setTxSheet({ open: true, mode: 'create', type: o.type, defaults: o.defaults });
+      // Income can't go to a card: only an account screen prefills it.
+      const fromScreen =
+        screenSource && (o.type === 'expense' || screenSource.startsWith('account:')) ? { source: screenSource } : undefined;
+      setTxSheet({ open: true, mode: 'create', type: o.type, defaults: o.defaults ?? fromScreen });
     },
-    [blocked],
+    [blocked, screenSource],
   );
 
   const openTransfer = useCallback(
     (mode: TransferMode = 'transfer', preset?: TransferSheetState['preset']) => {
       if (blocked()) return;
-      setTransferSheet({ open: true, mode, preset });
+      const fromScreen = screenSource?.startsWith('account:') ? { fromAccountId: screenSource.slice('account:'.length) } : undefined;
+      setTransferSheet({ open: true, mode, preset: preset ?? fromScreen });
     },
-    [blocked],
+    [blocked, screenSource],
   );
 
   const edit = useCallback((tx: Transaction) => {
@@ -159,6 +179,62 @@ export function TransactionActionsProvider({ children }: { children: ReactNode }
     [applyPaid, blocked],
   );
 
+  const setReceipt = useSetReceipt();
+
+  const attachReceipt = useCallback(
+    (tx: Transaction, options: { pay?: boolean } = {}) => {
+      if (blocked() || !IS_DESKTOP) return;
+      const input = document.createElement('input');
+      input.type = 'file';
+      input.accept = 'application/pdf,image/jpeg,image/png,image/webp,.pdf,.jpg,.jpeg,.png,.webp';
+      input.onchange = async () => {
+        const file = input.files?.[0];
+        if (!file) return;
+        try {
+          const saved = await desktopBridge().receipts.save({
+            bytes: new Uint8Array(await file.arrayBuffer()),
+            originalName: file.name,
+            dueDate: tx.date,
+            description: tx.description,
+          });
+          await setReceipt.mutateAsync({
+            id: tx.id,
+            receipt: { folder: saved.folder, fileName: saved.fileName, mimeType: saved.mimeType, size: saved.size, inDrive: saved.drive === 'saved' },
+          });
+          const where = `Comprovantes\\${saved.folder}${saved.drive === 'saved' ? ' e no Google Drive' : ''}`;
+          toast.success(`Comprovante salvo em ${where}`);
+          if (saved.drive === 'failed') toast.warning('Não foi possível enviar o comprovante ao Google Drive; a cópia no computador ficou salva.');
+          if (options.pay && !tx.paid) {
+            if (!tx.accountId) setPayTarget(tx);
+            else await applyPaid(tx, true);
+          }
+        } catch (error) {
+          toastError(error);
+        }
+      };
+      input.click();
+    },
+    [applyPaid, blocked, setReceipt],
+  );
+
+  const openReceipt = useCallback((tx: Transaction) => {
+    if (!tx.receipt || !IS_DESKTOP) return;
+    desktopBridge()
+      .receipts.open(tx.receipt.folder, tx.receipt.fileName)
+      .catch((error: unknown) => toastError(error));
+  }, []);
+
+  const removeReceipt = useCallback(
+    (tx: Transaction) => {
+      if (blocked()) return;
+      setReceipt.mutate(
+        { id: tx.id, receipt: null },
+        { onSuccess: () => toast.success('Comprovante desvinculado (o arquivo continua na pasta)'), onError: (e) => toastError(e) },
+      );
+    },
+    [blocked, setReceipt],
+  );
+
   const payOtherAmount = useCallback(
     (tx: Transaction) => {
       if (blocked()) return;
@@ -191,8 +267,24 @@ export function TransactionActionsProvider({ children }: { children: ReactNode }
   );
 
   const value = useMemo<TransactionActions>(
-    () => ({ openTransaction, openTransfer, edit, duplicate, remove, togglePaid, payOtherAmount, anticipate, savingPaidId, readOnlyReason }),
-    [openTransaction, openTransfer, edit, duplicate, remove, togglePaid, payOtherAmount, anticipate, savingPaidId, readOnlyReason],
+    () => ({
+      openTransaction,
+      openTransfer,
+      edit,
+      duplicate,
+      remove,
+      togglePaid,
+      payOtherAmount,
+      anticipate,
+      attachReceipt,
+      openReceipt,
+      removeReceipt,
+      canAttachReceipts: IS_DESKTOP,
+      savingPaidId,
+      readOnlyReason,
+      setScreenSource,
+    }),
+    [openTransaction, openTransfer, edit, duplicate, remove, togglePaid, payOtherAmount, anticipate, attachReceipt, openReceipt, removeReceipt, savingPaidId, readOnlyReason],
   );
 
   const isSeries = Boolean(toDelete?.recurrenceId) && toDelete?.type !== 'transfer';
@@ -512,4 +604,13 @@ export function useTransactionActions(): TransactionActions {
   const ctx = useContext(Ctx);
   if (!ctx) throw new Error('useTransactionActions must be used inside TransactionActionsProvider');
   return ctx;
+}
+
+/** Tells the quick actions which account/card this screen shows (cleared when it unmounts). */
+export function useScreenSource(source: string | null) {
+  const { setScreenSource } = useTransactionActions();
+  useEffect(() => {
+    setScreenSource(source);
+    return () => setScreenSource(null);
+  }, [source, setScreenSource]);
 }

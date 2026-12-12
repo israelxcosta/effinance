@@ -178,6 +178,7 @@ function saleRow(sale: InvestmentSaleRow): TransactionRow {
     origin: 'manual',
     importBatchId: null,
     externalId: null,
+    receipt: null,
     createdAt: sale.createdAt,
     updatedAt: sale.createdAt,
   };

@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Copy, CreditCard, Ellipsis, FastForward, FileDown, HandCoins, Landmark, Pencil, ThumbsDown, ThumbsUp, Trash2 } from 'lucide-react';
+import { Copy, CreditCard, Ellipsis, FastForward, FileDown, FileX, HandCoins, Landmark, Paperclip, Pencil, ThumbsDown, ThumbsUp, Trash2 } from 'lucide-react';
 import {
   FREQUENCY_LABELS,
   TRANSACTION_ORIGIN_LABELS,
@@ -182,6 +182,11 @@ export function TransactionRow({ tx, amount, trailing, showDue = true, muted }: 
             {tx.splitGroupId ? <Badge tone="neutral" title="Valor dividido entre categorias">Dividido</Badge> : null}
             {tx.type === 'transfer' && tx.transferKind ? <Badge tone="brand">{TRANSFER_KIND_LABELS[tx.transferKind]}</Badge> : null}
             <OriginBadge tx={tx} />
+            {tx.receipt ? (
+              <Paperclip className="size-3.5 shrink-0 text-muted" aria-label="Com comprovante" role="img">
+                <title>{`Comprovante: Comprovantes\\${tx.receipt.folder}\\${tx.receipt.fileName}`}</title>
+              </Paperclip>
+            ) : null}
             {/* Narrow rows: the amount joins the title line instead of a fixed column. */}
             <Money value={signed} tone={amountTone} signed className="ml-auto shrink-0 pl-2 text-sm @md:hidden" />
           </span>
@@ -240,6 +245,11 @@ function PayContextMenu({ tx, children }: { tx: Transaction; children: ReactNode
         <ContextMenuItem icon={<HandCoins />} onSelect={() => actions.payOtherAmount(tx)}>
           {income ? 'Receber outro valor…' : 'Pagar outro valor…'}
         </ContextMenuItem>
+        {actions.canAttachReceipts ? (
+          <ContextMenuItem icon={<Paperclip />} onSelect={() => actions.attachReceipt(tx, { pay: true })}>
+            {income ? 'Receber e anexar comprovante…' : 'Pagar e anexar comprovante…'}
+          </ContextMenuItem>
+        ) : null}
       </ContextMenuContent>
     </ContextMenu>
   );
@@ -287,6 +297,26 @@ export function RowMenu({ tx }: { tx: Transaction }) {
         {tx.type !== 'transfer' && !isCardPurchase && !tx.paid ? (
           <DropdownMenuItem icon={<HandCoins />} onSelect={() => actions.payOtherAmount(tx)}>
             {tx.type === 'income' ? 'Receber outro valor…' : 'Pagar outro valor…'}
+          </DropdownMenuItem>
+        ) : null}
+        {tx.type !== 'transfer' && !isCardPurchase && !tx.paid && actions.canAttachReceipts ? (
+          <DropdownMenuItem icon={<Paperclip />} onSelect={() => actions.attachReceipt(tx, { pay: true })}>
+            {tx.type === 'income' ? 'Receber e anexar comprovante…' : 'Pagar e anexar comprovante…'}
+          </DropdownMenuItem>
+        ) : null}
+        {tx.receipt && actions.canAttachReceipts ? (
+          <DropdownMenuItem icon={<FileDown />} onSelect={() => actions.openReceipt(tx)}>
+            Ver comprovante
+          </DropdownMenuItem>
+        ) : null}
+        {tx.type !== 'transfer' && actions.canAttachReceipts ? (
+          <DropdownMenuItem icon={<Paperclip />} onSelect={() => actions.attachReceipt(tx)}>
+            {tx.receipt ? 'Trocar comprovante…' : 'Anexar comprovante…'}
+          </DropdownMenuItem>
+        ) : null}
+        {tx.receipt ? (
+          <DropdownMenuItem icon={<FileX />} onSelect={() => actions.removeReceipt(tx)}>
+            Desvincular comprovante
           </DropdownMenuItem>
         ) : null}
         {tx.recurrenceKind === 'installment' && (tx.installmentNumber ?? 0) < (tx.installmentTotal ?? 0) ? (

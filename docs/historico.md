@@ -296,3 +296,6 @@ diário no fim. Seja curto: o arquivo inteiro entra no contexto. Detalhes ficam 
 - 2026-11-26: meta com corretora/banco + título: aportes viram compras de renda fixa em Investimentos (usuário preferiu isso à prévia de reserva por investimentos).
 - 2026-11-26: venda com resultado (saldo da corretora, fora de receitas/despesas) e proventos (receita em Rendimentos) nos investimentos; prévia `investimentos-vendas-proventos` implementada.
 - 2026-11-26: Gastos por categoria com barras juntas (gap pequeno, sem espalhar pela altura do card), a pedido.
+- 2026-12-12: barra flutuante usa a conta/cartão da tela (Extrato com conta: despesa/receita nessa conta, transferência saindo dela; tela do cartão: despesa no cartão), via `useScreenSource`.
+- 2026-12-12: **comprovantes** (app Windows): pagar e anexar / anexar / ver / desvincular; arquivo em Documentos\Effinance\Comprovantes\MM-AAAA (mês do vencimento; "/" não é permitido em pastas) + Drive Effinance/Comprovantes/MM-AAAA; o lançamento guarda só a referência (`transactions.receipt`, migração 0013). Web/demo não mostram a opção.
+- 2026-12-12: no formulário, "Pago em" repete a Data enquanto não for mudado à mão (mudar o "Pago em" não muda a Data).

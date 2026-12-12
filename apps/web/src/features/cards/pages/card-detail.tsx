@@ -19,7 +19,7 @@ import { ErrorState, MiniStat } from '@/components/ui/misc';
 import { ProgressBar } from '@/components/ui/progress-bar';
 import { Skeleton, SkeletonRows } from '@/components/ui/skeleton';
 import { axisProps, moneyAxisFormatter, MoneyTooltip, StripeDefs } from '@/components/charts/chart-utils';
-import { useTransactionActions } from '@/features/transactions/transaction-actions';
+import { useScreenSource, useTransactionActions } from '@/features/transactions/transaction-actions';
 import { TransactionRow } from '@/features/transactions/components/transaction-row';
 import { useCards, useInvoice, useInvoices } from '../api';
 import { CardVisual } from '../card-visual';
@@ -32,6 +32,8 @@ import { isCurrentMonth, setActiveMonth, useActiveMonth } from '@/lib/active-mon
 
 export default function CardDetailPage() {
   const { id = '' } = useParams();
+  // Quick bar: new entries default to this card.
+  useScreenSource(id ? `card:${id}` : null);
   const [params, setParams] = useSearchParams();
   const actions = useTransactionActions();
   const { openImport } = useImportActions();

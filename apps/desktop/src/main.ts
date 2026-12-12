@@ -7,6 +7,7 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, safeStorage, sessi
 import { BackupService, type RestoreSource } from './backup-service';
 import { GoogleDrive } from './drive';
 import { LocalBackups, readBackupText } from './local-backups';
+import { LocalReceipts, MAX_RECEIPT_BYTES } from './receipts';
 import { APP_URL, SCHEME, serveAsset } from './protocol';
 import { externalUrl, isAppUrl, isPermissionAllowed, isTrustedSender, parseRestoreSource, stringArg } from './security';
 import { Store, type Encryptor } from './store';
@@ -181,6 +182,36 @@ app.whenReady().then(async () => {
   handle('drive:configure', (id, secret) => drive.configure(stringArg(id, MAX_ARG), stringArg(secret, MAX_ARG)));
   handle('drive:connect', () => drive.connect());
   handle('drive:disconnect', () => drive.disconnect());
+
+  // Payment receipts: Documentos\Effinance\Comprovantes\MM-AAAA and, when connected, the same
+  // folders in the Google Drive (Effinance > Comprovantes > MM-AAAA). The page sends the bytes and the
+  // bill's due date/description; the name and folder are built here, never taken as a path.
+  const receipts = new LocalReceipts(join(app.getPath('documents'), 'Effinance', 'Comprovantes'));
+  handle('receipt:save', async (raw) => {
+    const input = (raw ?? {}) as Record<string, unknown>;
+    if (!(input.bytes instanceof Uint8Array) || input.bytes.byteLength > MAX_RECEIPT_BYTES) throw new Error('Comprovante inválido.');
+    const saved = receipts.save({
+      bytes: input.bytes,
+      originalName: stringArg(input.originalName, 260),
+      dueDate: stringArg(input.dueDate, 10),
+      description: stringArg(input.description, 200),
+    });
+    let drive_: 'saved' | 'off' | 'failed' = 'off';
+    if (drive.status().connected) {
+      try {
+        await drive.uploadFile(['Effinance', 'Comprovantes', saved.folder], saved.fileName, saved.mimeType, input.bytes);
+        drive_ = 'saved';
+      } catch (e) {
+        console.error('[effinance] receipt upload to Drive failed', e);
+        drive_ = 'failed';
+      }
+    }
+    return { ...saved, drive: drive_ };
+  });
+  handle('receipt:open', async (folder, fileName) => {
+    const error = await shell.openPath(receipts.pathOf(stringArg(folder, 10), stringArg(fileName, 260)));
+    if (error) throw new Error(error);
+  });
 
   const window = createWindow();
   // Backup on close: the window stays up (with a notice) until the backup is saved, then closes.

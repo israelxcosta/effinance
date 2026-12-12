@@ -23,6 +23,7 @@ import type {
   AssetType,
   BankAccountKind,
   InvestmentIncomeKind,
+  TransactionReceipt,
   BankCode,
   BankConnectionStatus,
   CardBrand,
@@ -696,11 +697,14 @@ export const transactions = pgTable(
      * hash. Unique per account/card, so re-importing never duplicates a transaction.
      */
     externalId: text(),
+    /** Where the desktop app saved the payment receipt (folder + file name); never the file. */
+    receipt: jsonb().$type<TransactionReceipt>(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (t) => [
     index('transactions_workspace_date_idx').on(t.workspaceId, t.date),
+    check('transactions_receipt_chk', sql`${t.receipt} is null or jsonb_typeof(${t.receipt}) = 'object'`),
     index('transactions_account_idx').on(t.accountId),
     index('transactions_to_account_idx').on(t.toAccountId),
     index('transactions_card_invoice_idx').on(t.creditCardId, t.invoiceMonth),

@@ -15,7 +15,7 @@ import { Switch } from '@/components/ui/switch';
 import { cn } from '@/lib/utils';
 import { dayHeader, periodRange } from '@/lib/period';
 import { useAccounts } from '@/features/accounts/api';
-import { useTransactionActions } from '@/features/transactions/transaction-actions';
+import { useScreenSource, useTransactionActions } from '@/features/transactions/transaction-actions';
 import { TransactionRow } from '@/features/transactions/components/transaction-row';
 import { useStatement } from '../api';
 import { WriteGate } from '@/features/auth/permissions';
@@ -26,6 +26,8 @@ export default function StatementPage() {
   const actions = useTransactionActions();
   const { openImport } = useImportActions();
   const accountId = params.get('conta') ?? '';
+  // Quick bar: new entries default to this account.
+  useScreenSource(accountId ? `account:${accountId}` : null);
   const includePending = params.get('previstos') !== '0';
 
   function update(patch: Record<string, string | null>) {

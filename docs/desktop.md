@@ -52,6 +52,14 @@ PBKDF2-SHA256, 600 mil iterações): abri-lo num editor mostra só letras e núm
 dos dados, por isso restaura em qualquer computador só com a senha. Se o envio ao Drive falhar
 (sem internet), a cópia local fica salva e a tela de Backup mostra o erro.
 
+## Comprovantes de pagamento
+
+No botão direito do 👎 (ou no menu "…" do lançamento): **Pagar e anexar comprovante…** escolhe um PDF ou
+uma imagem (JPG, PNG, WEBP, até 15 MB), salva em **Documentos\Effinance\Comprovantes\MM-AAAA** (mês do
+vencimento; "AAAA-MM-DD Descrição.pdf", sem sobrescrever) e, com o Google Drive conectado, também em
+**Effinance › Comprovantes › MM-AAAA** no Drive. O lançamento guarda só onde está o arquivo (clipe na
+linha); "Ver comprovante" abre o arquivo. Só no app Windows: o navegador não grava em pastas.
+
 ## Google Drive: Entrar com Google
 
 Em **Configurações → Backup → Google Drive**, clique em **Entrar com Google**: o navegador abre,

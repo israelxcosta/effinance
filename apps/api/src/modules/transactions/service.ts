@@ -7,6 +7,7 @@ import {
   type SeriesScope,
   type SetPaidInput,
   type Transaction,
+  type TransactionReceipt,
   type TransactionInputParsed,
   type TransactionListResponse,
   type transactionQuerySchema,
@@ -405,6 +406,22 @@ export async function updateTransaction(
     }
   });
 
+  return getTransaction(db, workspaceId, id);
+}
+
+/** Attaches (or removes) the reference to a payment receipt saved by the desktop app. */
+export async function setReceipt(
+  db: DbExecutor,
+  workspaceId: string,
+  id: string,
+  receipt: TransactionReceipt | null,
+): Promise<Transaction> {
+  const row = await getTransactionOrThrow(db, workspaceId, id);
+  if (row.type === 'transfer') throw new ValidationError('Anexe o comprovante na despesa ou receita');
+  await db
+    .update(transactions)
+    .set({ receipt, updatedAt: new Date() })
+    .where(and(eq(transactions.workspaceId, workspaceId), eq(transactions.id, id)));
   return getTransaction(db, workspaceId, id);
 }
 
