@@ -24,7 +24,10 @@ export interface Secrets {
 export interface Settings {
   lastBackupAt?: string;
   lastError?: string | null;
+  /** Legacy (root "Effinance Backups"); replaced by driveBackupFolderId. */
   driveFolderId?: string;
+  /** Effinance > Backups in the Google Drive. */
+  driveBackupFolderId?: string;
   /** Receipts saved here but not yet in the Google Drive (offline, disconnected or refused). */
   pendingReceipts?: { folder: string; fileName: string }[];
   receiptDriveError?: string | null;

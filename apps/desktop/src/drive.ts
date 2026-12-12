@@ -1,6 +1,6 @@
 // Google Drive backups: OAuth for installed apps (system browser + loopback redirect + PKCE) and the
 // Drive REST API. Scope `drive.file`: the app sees only the files it created (the
-// "Effinance Backups" folder), never the rest of the person's Drive.
+// Effinance > Backups and Effinance > Comprovantes folders), never the rest of the person's Drive.
 
 import { createHash, randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
@@ -14,7 +14,11 @@ const REVOKE_URL = 'https://oauth2.googleapis.com/revoke';
 const API = 'https://www.googleapis.com/drive/v3';
 const UPLOAD = 'https://www.googleapis.com/upload/drive/v3';
 export const DRIVE_SCOPES = 'openid email https://www.googleapis.com/auth/drive.file';
-export const FOLDER_NAME = 'Effinance Backups';
+/** Everything the app keeps in the Drive lives under one folder: Effinance > Backups / Comprovantes. */
+export const DRIVE_ROOT_FOLDER = 'Effinance';
+export const BACKUP_FOLDER_NAME = 'Backups';
+/** Where backups went before (a root folder); moved into Effinance > Backups on first use. */
+export const LEGACY_BACKUP_FOLDER = 'Effinance Backups';
 const SIGN_IN_TIMEOUT_MS = 5 * 60_000;
 
 export interface DriveStatus {
@@ -148,7 +152,7 @@ export class GoogleDrive {
       });
       if (!tokens.refresh_token) throw new DriveError('O Google não devolveu o acesso permanente. Tente conectar de novo.');
       this.deps.store.updateSecrets({ driveRefreshToken: tokens.refresh_token, driveEmail: emailFromIdToken(tokens.id_token) ?? undefined });
-      this.deps.store.updateSettings({ driveFolderId: undefined });
+      this.deps.store.updateSettings({ driveFolderId: undefined, driveBackupFolderId: undefined });
       this.remember(tokens);
       return this.status();
     } finally {
@@ -160,7 +164,7 @@ export class GoogleDrive {
     const token = this.deps.store.secrets().driveRefreshToken;
     if (token) await this.fetch(`${REVOKE_URL}?token=${encodeURIComponent(token)}`, { method: 'POST' }).catch(() => undefined);
     this.deps.store.updateSecrets({ driveRefreshToken: undefined, driveEmail: undefined });
-    this.deps.store.updateSettings({ driveFolderId: undefined });
+    this.deps.store.updateSettings({ driveFolderId: undefined, driveBackupFolderId: undefined });
     this.accessToken = null;
     return this.status();
   }
@@ -199,7 +203,8 @@ export class GoogleDrive {
       return await fn(await this.folderId());
     } catch (e) {
       if (!(e instanceof DriveError) || e.status !== 404) throw e;
-      this.deps.store.updateSettings({ driveFolderId: undefined });
+      this.deps.store.updateSettings({ driveFolderId: undefined, driveBackupFolderId: undefined });
+      this.folderPaths.clear();
       return fn(await this.folderId());
     }
   }
@@ -267,21 +272,47 @@ export class GoogleDrive {
     await this.api(`${API}/files/${encodeURIComponent(id)}`, { method: 'DELETE' });
   }
 
+  /**
+   * Effinance > Backups. The old root folder "Effinance Backups" (created by this app, so drive.file
+   * can move it) is renamed and moved there once, backups included.
+   */
   private async folderId(): Promise<string> {
-    const cached = this.deps.store.settings().driveFolderId;
+    const cached = this.deps.store.settings().driveBackupFolderId;
     if (cached) return cached;
-    const q = encodeURIComponent(`name = ${driveQueryLiteral(FOLDER_NAME)} and mimeType = 'application/vnd.google-apps.folder' and trashed = false`);
-    const found = (await (await this.api(`${API}/files?q=${q}&fields=files(id)&spaces=drive`)).json()) as { files: { id: string }[] };
-    let id = found.files[0]?.id;
+    const root = await this.folderAt([DRIVE_ROOT_FOLDER]);
+    const folderQuery = (name: string, parent?: string) =>
+      encodeURIComponent(
+        `name = ${driveQueryLiteral(name)}${parent ? ` and ${driveQueryLiteral(parent)} in parents` : ''} and mimeType = 'application/vnd.google-apps.folder' and trashed = false`,
+      );
+    const inside = (await (await this.api(`${API}/files?q=${folderQuery(BACKUP_FOLDER_NAME, root)}&fields=files(id)&spaces=drive`)).json()) as {
+      files: { id: string }[];
+    };
+    let id = inside.files[0]?.id;
     if (!id) {
-      const res = await this.api(`${API}/files?fields=id`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: FOLDER_NAME, mimeType: 'application/vnd.google-apps.folder' }),
-      });
-      id = ((await res.json()) as { id: string }).id;
+      const legacy = (await (await this.api(`${API}/files?q=${folderQuery(LEGACY_BACKUP_FOLDER)}&fields=files(id,parents)&spaces=drive`)).json()) as {
+        files: { id: string; parents?: string[] }[];
+      };
+      const old = legacy.files[0];
+      if (old) {
+        const remove = (old.parents ?? []).filter((p) => p !== root).join(',');
+        const params = new URLSearchParams({ addParents: root, fields: 'id' });
+        if (remove) params.set('removeParents', remove);
+        await this.api(`${API}/files/${encodeURIComponent(old.id)}?${params}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: BACKUP_FOLDER_NAME }),
+        });
+        id = old.id;
+      } else {
+        const res = await this.api(`${API}/files?fields=id`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: BACKUP_FOLDER_NAME, mimeType: 'application/vnd.google-apps.folder', parents: [root] }),
+        });
+        id = ((await res.json()) as { id: string }).id;
+      }
     }
-    this.deps.store.updateSettings({ driveFolderId: id });
+    this.deps.store.updateSettings({ driveBackupFolderId: id });
     return id;
   }
 

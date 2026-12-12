@@ -197,7 +197,7 @@ export function DriveCard({ onChange, className }: { onChange?: () => Promise<vo
                 {' '}como <span className="font-semibold">{status.email}</span>
               </>
             ) : null}
-            . Os backups ficam na pasta “Effinance Backups” e os comprovantes em “Effinance › Comprovantes”.
+            . Tudo fica na pasta “Effinance”: Backups e Comprovantes.
           </span>
           <Button variant="ghost" size="sm" onClick={() => void act(() => desktopBridge().drive.disconnect(), 'Google Drive desconectado.')}>
             <LogOut /> Desconectar

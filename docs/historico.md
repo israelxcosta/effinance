@@ -187,7 +187,7 @@ diário no fim. Seja curto: o arquivo inteiro entra no contexto. Detalhes ficam 
   "Espaços"/"Novo espaço" do menu da conta e do menu "Mais", e a aba Membros. A web (SaaS) mantém.
 - **Pedido do usuário:** backup **automático ao fechar**, em **texto (.txt)**, guardando os **últimos
   30 dias** (um arquivo por dia: `effinance-backup-AAAA-MM-DD.txt`), no computador
-  (`Documentos\Effinance\Backups`) e no Google Drive (pasta "Effinance Backups").
+  (`Documentos\Effinance\Backups`) e no Google Drive (pasta "Effinance › Backups"; até 2026-12-12 era "Effinance Backups" na raiz).
 - Formato: `EFFINANCE-BACKUP 1` + cabeçalho JSON + base64 de AES-256-GCM(gzip(JSON {masterKey,
   snapshot})); senha do backup → PBKDF2-SHA256 600k; cabeçalho autenticado (AAD). O snapshot é JSON
   de todas as tabelas (`json_agg`), restaurado com `json_populate_recordset` numa transação com
@@ -304,3 +304,4 @@ diário no fim. Seja curto: o arquivo inteiro entra no contexto. Detalhes ficam 
 - 2026-12-12: **popup único de pagamento** (aprovado): um clique no 👎 abre o popup ancorado (valor previsto editável, Pago em, Conta, juros e multa quando atrasada e maior, Anexar comprovante só no app Windows, "Pagar R$ X"); 👍 volta a pendente direto. Sai o menu de botão direito; no "…" fica um "Pagar…" (abre o popup).
 - 2026-12-12: subcategorias editáveis com "Categoria principal" na edição e arrastar a etiqueta para outro card (POST /categories/:id/move; lançamentos e séries recorrentes acompanham; só para principal ativa do mesmo tipo). Arrastar é só com mouse (HTML5); no celular, pela edição.
 - 2026-12-12: comprovante que não foi ao Drive (desconectado ou recusado) agora entra numa fila (settings.pendingReceipts) reenviada no backup ao fechar, em "Fazer backup agora", ao conectar o Drive e em "Enviar agora" (card do Drive mostra pendentes e último erro); avisos dizem o motivo. Teste do envio binário em pastas aninhadas.
+- 2026-12-12: Drive unificado: **Effinance › Backups** e **Effinance › Comprovantes** (igual a Documentos\Effinance). A pasta antiga "Effinance Backups" (raiz) é renomeada e movida para dentro de Effinance no primeiro uso, com os backups; configuração nova `driveBackupFolderId`.

@@ -2,7 +2,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { buildAuthUrl, DRIVE_SCOPES, emailFromIdToken, FOLDER_NAME, GoogleDrive } from './drive';
+import { BACKUP_FOLDER_NAME, buildAuthUrl, DRIVE_ROOT_FOLDER, DRIVE_SCOPES, emailFromIdToken, GoogleDrive, LEGACY_BACKUP_FOLDER } from './drive';
 import { Store, type Encryptor } from './store';
 
 const enc: Encryptor = {
@@ -48,7 +48,7 @@ function fakeGoogle() {
           if (parent === 'root') return !f.parents || f.parents.includes('root');
           return parent ? Boolean(f.parents?.includes(parent)) : Boolean(f.mimeType?.includes('folder'));
         })
-        .map(([id, f]) => ({ id, name: f.name, size: String(f.text?.length ?? 0) }));
+        .map(([id, f]) => ({ id, name: f.name, size: String(f.text?.length ?? 0), parents: f.parents ?? ['root'] }));
       return json({ files: list });
     }
     if (!isUpload && url.pathname.endsWith('/drive/v3/files') && method === 'POST') {
@@ -63,6 +63,15 @@ function fakeGoogle() {
       const metaText = init.body instanceof Uint8Array ? Buffer.from(meta!, 'latin1').toString('utf8') : meta!;
       files.set(id, { ...JSON.parse(metaText), text });
       return json({ id });
+    }
+    if (fileId && method === 'PATCH' && !isUpload) {
+      // Metadata update: rename and move (addParents/removeParents).
+      const f = files.get(fileId)!;
+      if (body) Object.assign(f, JSON.parse(body));
+      const add = url.searchParams.get('addParents');
+      const remove = url.searchParams.get('removeParents')?.split(',') ?? [];
+      f.parents = [...(f.parents ?? ['root']).filter((p) => !remove.includes(p)), ...(add ? [add] : [])];
+      return json({ id: fileId });
     }
     if (fileId && method === 'PATCH') {
       files.get(fileId)!.text = body;
@@ -112,8 +121,10 @@ describe('Google Drive', () => {
     expect(store.secrets().driveRefreshToken).toBe('rt-1');
 
     expect(await drive.list()).toEqual([]);
-    const folder = [...google.files.entries()].find(([, f]) => f.mimeType === 'application/vnd.google-apps.folder');
-    expect(folder?.[1].name).toBe(FOLDER_NAME);
+    // Effinance > Backups (next to Effinance > Comprovantes).
+    const folders = [...google.files.entries()].filter(([, f]) => f.mimeType === 'application/vnd.google-apps.folder');
+    const root = folders.find(([, f]) => f.name === DRIVE_ROOT_FOLDER)!;
+    expect(folders.find(([, f]) => f.name === BACKUP_FOLDER_NAME)?.[1].parents).toEqual([root[0]]);
 
     const id = await drive.upload('effinance-backup-2026-11-25.txt', 'EFFINANCE-BACKUP 1\nabc', []);
     const listed = await drive.list();
@@ -126,6 +137,24 @@ describe('Google Drive', () => {
 
     expect(await drive.disconnect()).toEqual({ configured: true, connected: false, email: null });
     expect(google.calls.some((c) => c.url.startsWith('https://oauth2.googleapis.com/revoke?token=rt-1'))).toBe(true);
+  });
+
+  it('moves the old "Effinance Backups" folder (with its backups) into Effinance > Backups', async () => {
+    const google = fakeGoogle();
+    google.files.set('old', { name: LEGACY_BACKUP_FOLDER, mimeType: 'application/vnd.google-apps.folder', parents: ['root'] });
+    google.files.set('b1', { name: 'effinance-backup-2026-12-01.txt', parents: ['old'], text: 'EFFINANCE-BACKUP 1' });
+    const store = new Store(mkdtempSync(join(tmpdir(), 'effinance-drive-')), enc);
+    store.updateSecrets({ driveRefreshToken: 'rt-1' });
+    store.updateSettings({ driveFolderId: 'old' });
+    const drive = new GoogleDrive({ store, fetch: google.fetch, openExternal: async () => undefined, defaultClient: { id: CLIENT_ID, secret: 's' } });
+
+    expect((await drive.list()).map((f) => f.name)).toEqual(['effinance-backup-2026-12-01.txt']);
+    const root = [...google.files.entries()].find(([, f]) => f.name === DRIVE_ROOT_FOLDER)!;
+    expect(google.files.get('old')).toMatchObject({ name: BACKUP_FOLDER_NAME, parents: [root[0]] });
+    // The receipts land in the same Effinance folder.
+    await drive.uploadFile(['Effinance', 'Comprovantes', '12-2026'], 'x.pdf', 'application/pdf', new Uint8Array([1]));
+    expect([...google.files.values()].filter((f) => f.name === DRIVE_ROOT_FOLDER)).toHaveLength(1);
+    expect(store.settings().driveBackupFolderId).toBe('old');
   });
 
   it('uploads a receipt into Effinance/Comprovantes/MM-AAAA, creating each folder once', async () => {

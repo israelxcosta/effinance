@@ -42,7 +42,7 @@ mantendo os **últimos 30 dias**.
 2. Ao **fechar o aplicativo**, ele mostra "Salvando o backup antes de fechar…" e:
    - grava `effinance-backup-AAAA-MM-DD.txt` em **Documentos\Effinance\Backups** (um por dia; fechar
      de novo no mesmo dia substitui o arquivo do dia);
-   - envia o mesmo arquivo pela internet para a pasta **Effinance Backups** do seu Google Drive, se
+   - envia o mesmo arquivo pela internet para a pasta **Effinance › Backups** do seu Google Drive, se
      você entrou com Google (nada para instalar: o Effinance fala direto com o Google Drive);
    - apaga, nos dois lugares, os arquivos com mais de **30 dias**.
 3. Também dá para **Fazer backup agora** na mesma tela.

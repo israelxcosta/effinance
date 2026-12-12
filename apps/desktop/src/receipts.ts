@@ -121,7 +121,7 @@ export interface ReceiptSyncStatus {
   lastError: string | null;
 }
 
-export const DRIVE_RECEIPTS_PATH = ['Effinance', 'Comprovantes'];
+export const DRIVE_RECEIPTS_PATH = ['Effinance', 'Comprovantes']; // same root as the backups (drive.ts)
 
 /**
  * Copies receipts to the Google Drive (Effinance > Comprovantes > MM-AAAA). A receipt that could not
