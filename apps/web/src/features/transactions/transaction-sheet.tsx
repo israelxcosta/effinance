@@ -190,7 +190,12 @@ export function TransactionSheet({ state, onOpenChange }: TransactionSheetProps)
   const create = useCreateTransaction();
   const update = useUpdateTransaction();
 
-  const activeAccounts = (accounts.data ?? []).filter((a) => !a.archived);
+  // Brokers/investment accounts are moved through transfers, purchases and income in Investimentos;
+  // they only show up here when the transaction already uses one.
+  const currentSource = values.source?.startsWith('account:') ? values.source.slice(8) : '';
+  const activeAccounts = (accounts.data ?? []).filter(
+    (a) => a.id === currentSource || (!a.archived && a.type !== 'investment'),
+  );
   const activeCards = (cards.data ?? []).filter((c) => !c.archived);
 
   const installmentPreview = useMemo(() => {

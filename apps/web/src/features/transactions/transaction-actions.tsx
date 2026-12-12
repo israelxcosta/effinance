@@ -382,7 +382,7 @@ function PayWithAccountDialog({
           <Select value={accountId} onChange={(e) => setAccountId(e.target.value)}>
             <option value="">Sem conta vinculada</option>
             {(accounts.data ?? [])
-              .filter((a) => !a.archived)
+              .filter((a) => a.id === accountId || (!a.archived && a.type !== 'investment'))
               .map((a) => (
                 <option key={a.id} value={a.id}>
                   {a.name} · {formatBRL(a.balance)}
@@ -508,7 +508,7 @@ function PayAmountDialog({ tx, onClose }: { tx: Transaction | null; onClose: () 
             <Select value={accountId} onChange={(e) => setAccountId(e.target.value)}>
               <option value="">Sem conta vinculada</option>
               {(accounts.data ?? [])
-                .filter((a) => !a.archived || a.id === tx?.accountId)
+                .filter((a) => a.id === tx?.accountId || (!a.archived && a.type !== 'investment'))
                 .map((a) => (
                   <option key={a.id} value={a.id}>
                     {a.name}
