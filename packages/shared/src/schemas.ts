@@ -324,6 +324,11 @@ export const transactionInputSchema = transactionBaseSchema
     /** installment: number of installments (2–360). */
     installments: z.int().min(2, { message: 'Mínimo de 2 parcelas' }).max(360).nullish(),
     installmentAmountMode: z.enum(['total', 'per_installment']).default('total'),
+    /**
+     * installment: first installment to create (purchase registered late). Earlier ones are skipped,
+     * the rest keep their number (9/12…) and dates counted from the purchase date.
+     */
+    startInstallment: z.int().min(1).max(360).nullish(),
     /** recurring: number of occurrences (2–360); null/undefined = no end. */
     occurrences: z.int().min(2).max(360).nullish(),
   })
@@ -344,6 +349,9 @@ export const transactionInputSchema = transactionBaseSchema
     }
     if (v.recurrenceKind === 'installment' && !v.installments) {
       ctx.addIssue({ code: 'custom', message: 'Informe a quantidade de parcelas', path: ['installments'] });
+    }
+    if (v.startInstallment && v.startInstallment > 1 && (v.recurrenceKind !== 'installment' || !v.installments || v.startInstallment > v.installments)) {
+      ctx.addIssue({ code: 'custom', message: 'A parcela inicial deve estar entre 1 e o total de parcelas', path: ['startInstallment'] });
     }
     if (v.subcategoryId && !v.categoryId) {
       ctx.addIssue({ code: 'custom', message: 'Selecione a categoria', path: ['categoryId'] });

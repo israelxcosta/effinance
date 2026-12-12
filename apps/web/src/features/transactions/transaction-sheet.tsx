@@ -34,7 +34,10 @@ import { useAccounts } from '@/features/accounts/api';
 import { useCards } from '@/features/cards/api';
 import { CategoryPicker } from '@/features/categories/category-picker';
 import { useContactOptions } from '@/features/contacts/api';
-import { useCreateTransaction, useUpdateTransaction } from './api';
+import { useCreateTransaction, useSetReceipt, useUpdateTransaction } from './api';
+import { ReceiptField, saveReceiptFile } from './components/receipt-field';
+import { IS_DESKTOP } from '@/lib/demo';
+import { receiptPlace, warnReceiptDrive } from '@/desktop/receipt-toast';
 import { ScopeDialog } from './scope-dialog';
 import { SplitEditor, evenSplit, newSplitRow, validateSplits, type SplitRow, type SplitRowErrors } from './components/split-editor';
 import { toastError } from '@/lib/notify';
@@ -71,6 +74,8 @@ interface FormValues {
   frequency: Frequency;
   installments: string;
   installmentAmountMode: 'total' | 'per_installment';
+  /** First installment to create (old purchase registered late). */
+  startInstallment: string;
   occurrences: string;
   /** Divide the amount across categories (create only). */
   split: boolean;
@@ -97,6 +102,7 @@ function initialValues(state: TransactionSheetState): FormValues {
     frequency: 'monthly',
     installments: '2',
     installmentAmountMode: 'total',
+    startInstallment: '1',
     occurrences: '',
     split: false,
     splits: [],
@@ -154,6 +160,29 @@ export function TransactionSheet({ state, onOpenChange }: TransactionSheetProps)
   const values = useWatch({ control }) as FormValues;
   const type = values.type ?? state.type;
   const isCard = (values.source ?? '').startsWith('card:');
+  // Desktop app: a receipt picked here is saved with the entry when it is already paid.
+  const [receiptFile, setReceiptFile] = useState<File | null>(null);
+  const setReceipt = useSetReceipt();
+  useEffect(() => {
+    if (state.open) setReceiptFile(null);
+  }, [state.open]);
+  const canAttach = IS_DESKTOP && values.paid === true && !isCard;
+
+  // Old installment purchase: suggest the installment of the current month (Feb → Oct = 9th), until
+  // the person types another one.
+  const startTouched = useRef(false);
+  useEffect(() => {
+    if (state.open) startTouched.current = false;
+  }, [state.open]);
+  useEffect(() => {
+    if (startTouched.current || values.recurrenceKind !== 'installment' || values.frequency !== 'monthly') return;
+    const n = Number(values.installments);
+    const d = values.date ?? '';
+    if (!n || !/^\d{4}-\d{2}/.test(d)) return;
+    const today = todayISO();
+    const months = (Number(today.slice(0, 4)) - Number(d.slice(0, 4))) * 12 + (Number(today.slice(5, 7)) - Number(d.slice(5, 7)));
+    setValue('startInstallment', String(Math.min(Math.max(months + 1, 1), n)));
+  }, [values.date, values.installments, values.recurrenceKind, values.frequency, setValue]);
 
   const accounts = useAccounts();
   const cards = useCards();
@@ -168,15 +197,16 @@ export function TransactionSheet({ state, onOpenChange }: TransactionSheetProps)
     const n = Number(values.installments);
     if (!values.repeat || values.recurrenceKind !== 'installment' || !n || n < 2 || !values.amount) return null;
     if (values.installmentAmountMode === 'per_installment') {
-      return `${n}x de ${formatBRL(values.amount)} · total ${formatBRL(values.amount * n)}`;
+      const from = Math.min(Math.max(Number(values.startInstallment) || 1, 1), n);
+      return `${n}x de ${formatBRL(values.amount)} · total ${formatBRL(values.amount * n)}${from > 1 ? ` · lança da ${from}ª à ${n}ª` : ''}`;
     }
     const parts = splitInstallments(values.amount, n);
     const first = parts[0]!;
     const rest = parts[1]!;
-    return first === rest
-      ? `${n}x de ${formatBRL(rest)}`
-      : `1x de ${formatBRL(first)} + ${n - 1}x de ${formatBRL(rest)}`;
-  }, [values.repeat, values.recurrenceKind, values.installments, values.amount, values.installmentAmountMode]);
+    const start = Math.min(Math.max(Number(values.startInstallment) || 1, 1), n);
+    const plan = first === rest ? `${n}x de ${formatBRL(rest)}` : `1x de ${formatBRL(first)} + ${n - 1}x de ${formatBRL(rest)}`;
+    return start > 1 ? `${plan} · lança da ${start}ª à ${n}ª` : plan;
+  }, [values.repeat, values.recurrenceKind, values.installments, values.amount, values.installmentAmountMode, values.startInstallment]);
 
   function applyIssues(issues: { path: PropertyKey[]; message: string }[]) {
     for (const issue of issues) {
@@ -240,12 +270,14 @@ export function TransactionSheet({ state, onOpenChange }: TransactionSheetProps)
       frequency: v.repeat ? v.frequency : 'monthly',
       installments: v.repeat && v.recurrenceKind === 'installment' ? Number(v.installments) || null : null,
       installmentAmountMode: v.installmentAmountMode,
+      startInstallment: v.repeat && v.recurrenceKind === 'installment' && Number(v.startInstallment) > 1 ? Number(v.startInstallment) : null,
       occurrences: v.repeat && v.recurrenceKind === 'recurring' && Number(v.occurrences) > 0 ? Number(v.occurrences) : null,
     };
     const parsed = transactionInputSchema.safeParse(payload);
     if (!parsed.success) return applyIssues(parsed.error.issues);
     try {
       const created = await create.mutateAsync(payload);
+      await attachReceipt(created[0], v);
       const label = v.type === 'income' ? 'Receita' : 'Despesa';
       toast.success(
         splits
@@ -271,10 +303,24 @@ export function TransactionSheet({ state, onOpenChange }: TransactionSheetProps)
     toastError(error);
   }
 
+  /** Saves the picked receipt (desktop) and links it to the saved entry; errors don't undo the entry. */
+  async function attachReceipt(saved: Transaction | undefined, v?: FormValues) {
+    if (!receiptFile || !saved || !saved.paid || saved.creditCardId) return;
+    try {
+      const { saved: file, receipt } = await saveReceiptFile(receiptFile, saved.date, v?.description ?? saved.description);
+      await setReceipt.mutateAsync({ id: saved.id, receipt });
+      toast.success(`Comprovante salvo em ${receiptPlace(file)}`);
+      warnReceiptDrive(file);
+    } catch (error) {
+      toastError(error);
+    }
+  }
+
   async function runUpdate(input: TransactionUpdateInput, scope: SeriesScope) {
     const tx = state.transaction!;
     try {
-      await update.mutateAsync({ id: tx.id, input, scope });
+      const updated = await update.mutateAsync({ id: tx.id, input, scope });
+      await attachReceipt(Array.isArray(updated) ? updated[0] : updated);
       toast.success('Lançamento atualizado');
       setScopeOpen(false);
       onOpenChange(false);
@@ -512,6 +558,8 @@ export function TransactionSheet({ state, onOpenChange }: TransactionSheetProps)
             )}
           </div>
 
+          {canAttach ? <ReceiptField file={receiptFile} onChange={setReceiptFile} dueDate={values.date || todayISO()} /> : null}
+
           {values.paid && !isCard ? (
             <Field label="Contato" hint="Opcional">
               <Select {...register('contactId')}>
@@ -564,6 +612,15 @@ export function TransactionSheet({ state, onOpenChange }: TransactionSheetProps)
                       <div className="grid grid-cols-2 gap-3">
                         <Field label="Parcelas" error={formState.errors.installments?.message}>
                           <Input type="number" min={2} max={360} inputMode="numeric" {...register('installments')} />
+                        </Field>
+                        <Field label="Começar na parcela" error={formState.errors.startInstallment?.message}>
+                          <Input
+                            type="number"
+                            min={1}
+                            max={Number(values.installments) || 360}
+                            inputMode="numeric"
+                            {...register('startInstallment', { onChange: () => (startTouched.current = true) })}
+                          />
                         </Field>
                         <Field label="Frequência">
                           <Select {...register('frequency')}>

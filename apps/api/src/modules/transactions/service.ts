@@ -265,12 +265,17 @@ async function insertTransaction(
       })
       .returning();
     const dates = buildOccurrenceDates(input.date, frequency, count);
-    const rows: NewTransactionRow[] = dates.map((date, i) => ({
-      ...occurrenceRow(workspaceId, series!, template, i, date, card),
-      amount: amounts[i]!,
-      ...(input.recurrenceKind === 'installment' ? { installmentNumber: i + 1, installmentTotal: count } : {}),
-      ...(i === 0 ? paidFields(date) : {}),
-    }));
+    // Purchase registered late: installments before `startInstallment` are not created (already paid
+    // before the app); the others keep their number and dates.
+    const first = input.recurrenceKind === 'installment' ? Math.min(Math.max((input.startInstallment ?? 1) - 1, 0), count - 1) : 0;
+    const rows: NewTransactionRow[] = dates
+      .map((date, i) => ({
+        ...occurrenceRow(workspaceId, series!, template, i, date, card),
+        amount: amounts[i]!,
+        ...(input.recurrenceKind === 'installment' ? { installmentNumber: i + 1, installmentTotal: count } : {}),
+        ...(i === first ? paidFields(date) : {}),
+      }))
+      .slice(first);
     const inserted = await tx.insert(transactions).values(rows).returning({ id: transactions.id });
     return inserted.map((r) => r.id);
   }

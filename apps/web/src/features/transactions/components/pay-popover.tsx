@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Popover } from 'radix-ui';
 import { toast } from 'sonner';
-import { FileText, Paperclip, ThumbsUp, X } from 'lucide-react';
+import { ThumbsUp, X } from 'lucide-react';
 import { formatBRL, formatDateBR, todayISO, type Transaction } from '@effinance/shared';
 import { Button } from '@/components/ui/button';
 import { Field } from '@/components/ui/input';
@@ -12,15 +12,13 @@ import { Switch } from '@/components/ui/switch';
 import { useAccounts } from '@/features/accounts/api';
 import { useCategories } from '@/features/categories/api';
 import { CategoryPicker, type CategoryValue } from '@/features/categories/category-picker';
-import { desktopBridge } from '@/desktop/bridge';
 import { receiptPlace, warnReceiptDrive } from '@/desktop/receipt-toast';
+import { ReceiptField, saveReceiptFile } from './receipt-field';
 import { IS_DESKTOP } from '@/lib/demo';
 import { toastError } from '@/lib/notify';
 import { cn } from '@/lib/utils';
 import { useSetPaid, useSetReceipt } from '../api';
 
-const RECEIPT_ACCEPT = 'application/pdf,image/jpeg,image/png,image/webp,.pdf,.jpg,.jpeg,.png,.webp';
-const MAX_RECEIPT_BYTES = 15 * 1024 * 1024;
 
 /**
  * One click on 👎: everything about paying in one place — amount (planned by default), date, account,
@@ -96,22 +94,6 @@ function PayForm({ tx, onDone }: { tx: Transaction; onDone: () => void }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lateFee]);
 
-  function pickFile() {
-    const input = document.createElement('input');
-    input.type = 'file';
-    input.accept = RECEIPT_ACCEPT;
-    input.onchange = () => {
-      const f = input.files?.[0];
-      if (!f) return;
-      if (f.size > MAX_RECEIPT_BYTES) {
-        toast.error('O comprovante passa de 15 MB.');
-        return;
-      }
-      setFile(f);
-    };
-    input.click();
-  }
-
   async function pay() {
     if (amount <= 0) {
       toast.error('Informe o valor');
@@ -138,16 +120,8 @@ function PayForm({ tx, onDone }: { tx: Transaction; onDone: () => void }) {
       let where = '';
       if (file && IS_DESKTOP) {
         try {
-          const saved = await desktopBridge().receipts.save({
-            bytes: new Uint8Array(await file.arrayBuffer()),
-            originalName: file.name,
-            dueDate: tx.date,
-            description: tx.description,
-          });
-          await setReceipt.mutateAsync({
-            id: tx.id,
-            receipt: { folder: saved.folder, fileName: saved.fileName, mimeType: saved.mimeType, size: saved.size, inDrive: saved.drive === 'saved' },
-          });
+          const { saved, receipt } = await saveReceiptFile(file, tx.date, tx.description);
+          await setReceipt.mutateAsync({ id: tx.id, receipt });
           where = ` · comprovante em ${receiptPlace(saved)}`;
           warnReceiptDrive(saved);
         } catch (error) {
@@ -235,26 +209,7 @@ function PayForm({ tx, onDone }: { tx: Transaction; onDone: () => void }) {
 
       {IS_DESKTOP ? (
         <div className="mt-3 border-t border-border pt-3">
-          {file ? (
-            <div className="flex items-center gap-3 rounded-xl border border-border bg-surface-muted px-3 py-2.5">
-              <FileText className="size-5 shrink-0 text-brand-text" />
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-label font-medium text-fg">{file.name}</p>
-                <p className="text-xs text-muted">Comprovantes\{tx.date.slice(5, 7)}-{tx.date.slice(0, 4)}</p>
-              </div>
-              <button type="button" onClick={() => setFile(null)} className="text-xs font-semibold text-muted hover:text-danger">
-                Remover
-              </button>
-            </div>
-          ) : (
-            <button
-              type="button"
-              onClick={pickFile}
-              className="flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-border-strong px-3 py-3 text-label font-medium text-muted transition-colors hover:bg-bg-subtle hover:text-fg"
-            >
-              <Paperclip className="size-4" /> Anexar comprovante
-            </button>
-          )}
+          <ReceiptField file={file} onChange={setFile} dueDate={tx.date} />
         </div>
       ) : null}
 

@@ -207,4 +207,19 @@ describe('anticipate installments', () => {
     expect(res.status).toBe(422);
     expect(res.body.message).toBe('Só é possível antecipar parcelas de uma compra parcelada');
   });
+
+  it('registers an old installment purchase starting at a given installment', async () => {
+    // Bought 12x on 2026-02-10, registered now (10/2026): only 9/12 onward are created.
+    const res = await buy(nubankCard, '2026-02-10', 120000, { recurrenceKind: 'installment', installments: 12, startInstallment: 9 });
+    expect(res.status).toBe(201);
+    const rows = res.body as { installmentNumber: number; installmentTotal: number; amount: number; date: string; invoiceMonth: string }[];
+    expect(rows.map((r) => `${r.installmentNumber}/${r.installmentTotal}`)).toEqual(['9/12', '10/12', '11/12', '12/12']);
+    expect(rows.map((r) => r.date)).toEqual(['2026-10-10', '2026-11-10', '2026-12-10', '2027-01-10']);
+    expect(rows.every((r) => r.amount === 10000)).toBe(true);
+    // Closing day 3: the purchase of the 10th falls in the next month's invoice, as for any installment.
+    expect(rows[0]!.invoiceMonth).toBe('2026-11');
+    // Invalid start (beyond the total) is refused.
+    expect((await buy(nubankCard, '2026-02-10', 120000, { recurrenceKind: 'installment', installments: 12, startInstallment: 13 })).status).toBe(400);
+    expect((await buy(nubankCard, '2026-02-10', 1000, { startInstallment: 3 })).status).toBe(400);
+  });
 });
