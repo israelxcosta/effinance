@@ -21,7 +21,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { alpha, cn } from '@/lib/utils';
-import { useCategories, useDeleteCategory } from '../api';
+import { useCategories, useDeleteCategory, useMoveSubcategory } from '../api';
 import { CategorySheet, type CategorySheetState } from '../category-sheet';
 import { useTone } from '@/lib/theme';
 import { toastError } from '@/lib/notify';
@@ -36,6 +36,21 @@ export default function CategoriesPage() {
   const categories = useCategories({ type, includeArchived: showArchived });
   const [sheet, setSheet] = useState<CategorySheetState>({ open: false, type });
   const [toDelete, setToDelete] = useState<Category | null>(null);
+  // Drag a subcategory chip onto another category card to move it there (its entries follow).
+  const move = useMoveSubcategory();
+  const [dragging, setDragging] = useState<{ id: string; name: string; parentId: string } | null>(null);
+  const [dropTarget, setDropTarget] = useState<string | null>(null);
+  const canDropOn = (c: Category) => Boolean(dragging) && dragging!.parentId !== c.id && !c.archived;
+  function drop(c: Category) {
+    const d = dragging;
+    setDragging(null);
+    setDropTarget(null);
+    if (!d || d.parentId === c.id || c.archived) return;
+    move.mutate(
+      { id: d.id, parentId: c.id },
+      { onSuccess: () => toast.success(`${d.name} movida para ${c.name}`), onError: (e) => toastError(e) },
+    );
+  }
   const del = useDeleteCategory();
 
   const open = (s: Omit<CategorySheetState, 'open' | 'type'>) => setSheet({ open: true, type, ...s });
@@ -90,7 +105,27 @@ export default function CategoriesPage() {
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {categories.data.map((c) => (
-            <Card key={c.id} className={cn('flex flex-col gap-4 p-5', c.archived && 'opacity-60')}>
+            <Card
+              key={c.id}
+              className={cn(
+                'flex flex-col gap-4 p-5 transition-shadow',
+                c.archived && 'opacity-60',
+                dropTarget === c.id && 'ring-2 ring-brand-500 ring-offset-2 ring-offset-bg',
+              )}
+              onDragOver={(e) => {
+                if (!canDropOn(c)) return;
+                e.preventDefault();
+                e.dataTransfer.dropEffect = 'move';
+                if (dropTarget !== c.id) setDropTarget(c.id);
+              }}
+              onDragLeave={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropTarget((t) => (t === c.id ? null : t));
+              }}
+              onDrop={(e) => {
+                e.preventDefault();
+                drop(c);
+              }}
+            >
               <div className="flex items-start gap-3">
                 <CategoryIcon icon={c.icon} color={c.color} size="lg" />
                 <div className="min-w-0 flex-1">
@@ -120,10 +155,25 @@ export default function CategoriesPage() {
                     key={s.id}
                     type="button"
                     onClick={() => open({ category: s, parent: c })}
-                    className={cn('inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium transition-colors hover:brightness-95', s.archived && 'line-through opacity-60')}
+                    draggable={!readOnly}
+                    onDragStart={(e) => {
+                      e.dataTransfer.effectAllowed = 'move';
+                      e.dataTransfer.setData('text/plain', s.name);
+                      setDragging({ id: s.id, name: s.name, parentId: c.id });
+                    }}
+                    onDragEnd={() => {
+                      setDragging(null);
+                      setDropTarget(null);
+                    }}
+                    className={cn(
+                      'inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium transition-colors hover:brightness-95',
+                      !readOnly && 'cursor-grab active:cursor-grabbing',
+                      dragging?.id === s.id && 'opacity-40',
+                      s.archived && 'line-through opacity-60',
+                    )}
                     // Text keeps the category hue but is pulled toward the text tone, so light colors (yellow, orange) stay legible.
                     style={{ backgroundColor: alpha(tone(s.color), 0.1), borderColor: alpha(tone(s.color), 0.25), color: `color-mix(in oklab, ${tone(s.color)} 50%, var(--app-fg))` }}
-                    title="Editar subcategoria"
+                    title={readOnly ? undefined : 'Clique para editar · arraste para outra categoria'}
                   >
                     <CategoryIcon icon={s.icon} color={s.color} className="!size-4 !bg-transparent [&_svg]:!size-3.5" />
                     {s.name}

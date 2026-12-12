@@ -1,7 +1,7 @@
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
-import { categoryInputSchema, categoryQuerySchema, categoryUpdateSchema } from '@effinance/shared';
+import { categoryInputSchema, categoryQuerySchema, categoryUpdateSchema, moveSubcategorySchema } from '@effinance/shared';
 import { idParams } from '../common/params';
-import { createCategory, deleteCategory, listCategories, updateCategory } from './service';
+import { createCategory, deleteCategory, listCategories, moveSubcategory, updateCategory } from './service';
 
 export const categoryRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get('/', { schema: { querystring: categoryQuerySchema } }, async (req) =>
@@ -14,6 +14,10 @@ export const categoryRoutes: FastifyPluginAsyncZod = async (app) => {
 
   app.put('/:id', { schema: { params: idParams, body: categoryUpdateSchema } }, async (req) =>
     updateCategory(req.db, req.workspaceId, req.params.id, req.body),
+  );
+
+  app.post('/:id/move', { schema: { params: idParams, body: moveSubcategorySchema } }, async (req) =>
+    moveSubcategory(req.db, req.workspaceId, req.params.id, req.body.parentId),
   );
 
   app.delete('/:id', { schema: { params: idParams } }, async (req, reply) => {

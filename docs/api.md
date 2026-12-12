@@ -24,6 +24,7 @@ Erros: `{ error, message, details? }` com status HTTP adequado (400, 401, 402, 4
 | GET | `/api/categories` | `categoryQuerySchema` | `CategoryWithChildren[]` |
 | POST | `/api/categories` | `categoryInputSchema` | `Category` (201) |
 | PUT | `/api/categories/:id` | `categoryUpdateSchema` | `Category` |
+| POST | `/api/categories/:id/move` | `moveSubcategorySchema` (`{ parentId }`: categoria principal ativa do mesmo tipo) | `Category` (os lançamentos e as séries recorrentes da subcategoria passam para a nova categoria) |
 | DELETE | `/api/categories/:id` | — | 204 (409 se houver lançamentos → arquivar) |
 | GET | `/api/accounts` | `accountQuerySchema` | `Account[]` |
 | GET | `/api/accounts/:id` | — | `Account` |

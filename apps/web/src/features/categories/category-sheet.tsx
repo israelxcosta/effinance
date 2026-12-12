@@ -11,7 +11,7 @@ import { ColorPicker } from '@/components/ui/color-picker';
 import { CategoryIcon } from '@/components/ui/category-icon';
 import { SegmentedControl } from '@/components/ui/segmented-control';
 import { Switch } from '@/components/ui/switch';
-import { useCategories, useCreateCategory, useUpdateCategory } from './api';
+import { useCategories, useCreateCategory, useMoveSubcategory, useUpdateCategory } from './api';
 import { toastError } from '@/lib/notify';
 import { WriteGate } from '@/features/auth/permissions';
 
@@ -58,7 +58,7 @@ export function CategorySheet({
       icon: category?.icon ?? parent?.icon ?? 'tag',
       color: category?.color ?? parent?.color ?? (state.type === 'income' ? '#12A150' : '#152B61'),
       archived: category?.archived ?? false,
-      parentId: '',
+      parentId: category?.parentId ?? '',
     });
   }, [state.open, category, parent, state.type, state.name, reset]);
 
@@ -74,6 +74,10 @@ export function CategorySheet({
   const parentOptions = canPickParent ? (parents.data ?? []) : [];
   const chosenParent = parentOptions.find((p) => p.id === parentId) ?? null;
   const effectiveParent = parent ?? chosenParent;
+  // Editing a subcategory: it may move to another top-level category of the same type.
+  const editingSub = Boolean(category?.parentId);
+  const moveOptions = editingSub ? (parents.data ?? []).filter((p) => !p.archived || p.id === category?.parentId) : [];
+  const move = useMoveSubcategory();
 
   // A subcategory starts with its parent's look (still editable); switching the type drops the parent.
   const lastParent = useRef<string>('');
@@ -98,7 +102,11 @@ export function CategorySheet({
           return;
         }
         await update.mutateAsync({ id: category.id, input: parsed.data });
-        toast.success('Categoria atualizada');
+        const target = editingSub ? v.parentId : '';
+        if (target && target !== category.parentId) {
+          await move.mutateAsync({ id: category.id, parentId: target });
+          toast.success(`Subcategoria movida para ${moveOptions.find((p) => p.id === target)?.name ?? 'a nova categoria'}`);
+        } else toast.success('Categoria atualizada');
       } else {
         const parsed = categoryInputSchema.safeParse({ name: v.name, type: v.type, icon: v.icon, color: v.color, parentId: effectiveParent?.id ?? null });
         if (!parsed.success) {
@@ -127,7 +135,7 @@ export function CategorySheet({
         <>
           <Button variant="ghost" onClick={() => onOpenChange(false)}>Cancelar</Button>
           <WriteGate>
-            <Button onClick={onSubmit} loading={create.isPending || update.isPending} className="min-w-[110px]">Salvar</Button>
+            <Button onClick={onSubmit} loading={create.isPending || update.isPending || move.isPending} className="min-w-[110px]">Salvar</Button>
           </WriteGate>
         </>
       }
@@ -166,6 +174,17 @@ export function CategorySheet({
             <Select {...register('parentId')} disabled={parents.isPending}>
               <option value="">Nenhuma (categoria principal)</option>
               {parentOptions.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        ) : null}
+        {editingSub ? (
+          <Field label="Categoria principal">
+            <Select {...register('parentId')} disabled={parents.isPending}>
+              {moveOptions.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.name}
                 </option>

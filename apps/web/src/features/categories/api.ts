@@ -38,3 +38,16 @@ export function useDeleteCategory() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ['categories'] }),
   });
 }
+
+/** Moves a subcategory to another top-level category (its entries follow). */
+export function useMoveSubcategory() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, parentId }: { id: string; parentId: string }) =>
+      api<Category>(`/categories/${id}/move`, { method: 'POST', body: { parentId } }),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: ['categories'] });
+      await invalidateFinancialData(qc);
+    },
+  });
+}

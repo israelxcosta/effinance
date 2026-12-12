@@ -141,6 +141,10 @@ export const categoryUpdateSchema = categoryInputSchema
   .extend({ archived: z.boolean().optional() });
 export type CategoryUpdateInput = z.input<typeof categoryUpdateSchema>;
 
+/** Moves a subcategory to another top-level category of the same type (its entries follow). */
+export const moveSubcategorySchema = z.object({ parentId: idSchema });
+export type MoveSubcategoryInput = z.input<typeof moveSubcategorySchema>;
+
 // ---------------------------------------------------------------------------
 // Accounts
 // ---------------------------------------------------------------------------

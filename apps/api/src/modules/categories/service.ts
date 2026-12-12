@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNull, or } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import type {
   Category,
   CategoryType,
@@ -8,7 +8,7 @@ import type {
 } from '@effinance/shared';
 import type { z } from 'zod';
 import type { DbExecutor } from '../../db/client';
-import { categories, transactions, type CategoryRow } from '../../db/schema';
+import { categories, recurrences, transactions, type CategoryRow } from '../../db/schema';
 import { ConflictError, ValidationError } from '../../lib/errors';
 import { getCategoryOrThrow } from '../common/ownership';
 import { DEFAULT_CATEGORIES } from './defaults';
@@ -77,6 +77,37 @@ export async function updateCategory(
   await getCategoryOrThrow(db, workspaceId, id);
   const [row] = await db.update(categories).set(input).where(eq(categories.id, id)).returning();
   return toCategory(row!);
+}
+
+/**
+ * Moves a subcategory under another top-level category of the same type. Its entries (and the
+ * templates of recurring series) follow, so reports group them under the new category.
+ */
+export async function moveSubcategory(db: DbExecutor, workspaceId: string, id: string, parentId: string): Promise<Category> {
+  const sub = await getCategoryOrThrow(db, workspaceId, id);
+  if (!sub.parentId) throw new ValidationError('Só subcategorias podem ser movidas para outra categoria');
+  const parent = await getCategoryOrThrow(db, workspaceId, parentId);
+  if (parent.parentId) throw new ValidationError('Escolha uma categoria principal');
+  if (parent.type !== sub.type) throw new ValidationError('A categoria principal precisa ser do mesmo tipo');
+  if (parent.archived) throw new ValidationError('A categoria principal está arquivada');
+  if (parent.id === sub.parentId) return toCategory(sub);
+  const row = await db.transaction(async (tx) => {
+    const [moved] = await tx
+      .update(categories)
+      .set({ parentId: parent.id })
+      .where(and(eq(categories.workspaceId, workspaceId), eq(categories.id, id)))
+      .returning();
+    await tx
+      .update(transactions)
+      .set({ categoryId: parent.id })
+      .where(and(eq(transactions.workspaceId, workspaceId), eq(transactions.subcategoryId, id)));
+    await tx
+      .update(recurrences)
+      .set({ template: sql`jsonb_set(${recurrences.template}, '{categoryId}', to_jsonb(${parent.id}::text))` })
+      .where(and(eq(recurrences.workspaceId, workspaceId), sql`${recurrences.template}->>'subcategoryId' = ${id}`));
+    return moved!;
+  });
+  return toCategory(row);
 }
 
 export async function deleteCategory(db: DbExecutor, workspaceId: string, id: string): Promise<void> {
