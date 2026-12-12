@@ -1,6 +1,6 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
-import { ArrowDownLeft, ArrowUpRight, FileUp, ScrollText } from 'lucide-react';
+import { ArrowDownLeft, ArrowDownNarrowWide, ArrowUpNarrowWide, ArrowUpRight, FileUp, ScrollText } from 'lucide-react';
 import { ACCOUNT_TYPE_LABELS, formatBRL, type StatementEntry } from '@effinance/shared';
 import { Card } from '@/components/ui/card';
 import { BankLogo } from '@/components/ui/bank-logo';
@@ -20,6 +20,8 @@ import { TransactionRow } from '@/features/transactions/components/transaction-r
 import { useStatement } from '../api';
 import { WriteGate } from '@/features/auth/permissions';
 import { useImportActions } from '@/features/imports/import-actions';
+
+const ORDER_KEY = 'effinance.statement.order';
 
 export default function StatementPage() {
   const [params, setParams] = useSearchParams();
@@ -45,6 +47,15 @@ export default function StatementPage() {
   const statement = useStatement({ accountId: accountId || undefined, from: range.from, to: range.to, includePending });
   const data = statement.data;
 
+  // Oldest or newest first; remembered on this device.
+  const [newestFirst, setNewestFirst] = useState(() => localStorage.getItem(ORDER_KEY) === 'desc');
+  function toggleOrder() {
+    setNewestFirst((v) => {
+      localStorage.setItem(ORDER_KEY, v ? 'asc' : 'desc');
+      return !v;
+    });
+  }
+
   const groups = useMemo(() => {
     const map = new Map<string, StatementEntry[]>();
     for (const e of data?.entries ?? []) {
@@ -53,8 +64,10 @@ export default function StatementPage() {
       list.push(e);
       map.set(key, list);
     }
-    return [...map.entries()];
-  }, [data]);
+    // "Saldo do dia" is always the balance after the day's last entry in time, whatever the order shown.
+    const days = [...map.entries()].map(([date, entries]) => ({ date, entries, dayBalance: entries[entries.length - 1]!.balanceAfter }));
+    return newestFirst ? days.reverse().map((d) => ({ ...d, entries: [...d.entries].reverse() })) : days;
+  }, [data, newestFirst]);
 
   const account = data?.account ?? accounts.data?.find((a) => a.id === accountId) ?? null;
 
@@ -119,7 +132,19 @@ export default function StatementPage() {
               {account ? ACCOUNT_TYPE_LABELS[account.type] : 'Contas incluídas no saldo total (sem investimentos)'}
             </p>
           </div>
-          {data ? <span className="text-xs text-muted">{data.entries.length} movimentações</span> : null}
+          <div className="flex items-center gap-3">
+            {data ? <span className="hidden text-xs text-muted sm:inline">{data.entries.length} movimentações</span> : null}
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={toggleOrder}
+              aria-label={newestFirst ? 'Mais recentes primeiro. Mostrar as mais antigas primeiro' : 'Mais antigas primeiro. Mostrar as mais recentes primeiro'}
+              title="Inverter a ordem"
+            >
+              {newestFirst ? <ArrowUpNarrowWide /> : <ArrowDownNarrowWide />}
+              {newestFirst ? 'Mais recentes' : 'Mais antigas'}
+            </Button>
+          </div>
         </div>
         <div className="p-1.5">
           {statement.isPending ? (
@@ -149,14 +174,13 @@ export default function StatementPage() {
             />
           ) : (
             <div className={cn(statement.isPlaceholderData && 'opacity-60 transition-opacity')}>
-              {groups.map(([date, entries]) => {
-                const last = entries[entries.length - 1]!;
+              {groups.map(({ date, entries, dayBalance }) => {
                 return (
                   <section key={date} aria-label={dayHeader(date)}>
                     <div className="sticky top-[72px] z-[1] flex items-center justify-between bg-surface/95 px-4 pt-4 pb-2 backdrop-blur">
                       <span className="eyebrow text-muted">{dayHeader(date)}</span>
                       <span className="text-xs text-muted">
-                        Saldo do dia <span className="tabular font-semibold text-fg">{formatBRL(last.balanceAfter)}</span>
+                        Saldo do dia <span className="tabular font-semibold text-fg">{formatBRL(dayBalance)}</span>
                       </span>
                     </div>
                     {entries.map((e) => (
