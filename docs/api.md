@@ -452,3 +452,15 @@ provider_unavailable` (agregador não respondeu; detalhes só no log do servidor
   UPDATE`). Um dump do banco não revela ids de item: o índice é um HMAC com chave protegida pelo KMS.
 - 0006: `import_batches.undone_at` e `import_tombstones` (tenant, RLS, FKs compostas `ON DELETE
   CASCADE` para conta/cartão, CHECK de exatamente um destino, únicos parciais por destino).
+
+## Empréstimos (`POST /loans`)
+
+Corpo: `description`, `amount` (valor recebido), `total` (soma das parcelas), `installments` (1–360),
+`date` (crédito), `firstDueDate` (> date), `accountId` (recebe), `paymentAccountId?` (paga as
+parcelas; padrão = `accountId`), `contactId?`, `categoryId?`/`subcategoryId?`, `notes?`.
+Cria, numa transação: a **receita recebida** em "Empréstimos" (criada no 1º uso) na conta e data do
+crédito, e as **parcelas pendentes** (série `installment`, mensal a partir de `firstDueDate`) em
+"Financeiro › Empréstimos" (ou a categoria informada). Conta de investimento ou arquivada → 422.
+Resposta: `{ income, installments, summary: { total, interest, monthlyRate, annualRate } }` — taxa
+pela tabela Price (`loanMonthlyRate` em `packages/shared/src/utils/loan.ts`), também anotada nas
+observações dos lançamentos.

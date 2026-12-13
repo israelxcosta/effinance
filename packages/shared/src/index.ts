@@ -9,3 +9,4 @@ export * from './utils/invoice';
 export * from './utils/recurrence';
 export * from './integrations';
 export * from './utils/portfolio';
+export * from './utils/loan';

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
-import { ChevronLeft, ChevronRight, Plus, Receipt, Search, HandCoins, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Plus, Receipt, Search, HandCoins, Landmark, X } from 'lucide-react';
 import { formatBRL, todayISO, TRANSACTION_ORIGIN_LABELS, TRANSACTION_ORIGINS, type TransactionStatus } from '@effinance/shared';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -112,11 +112,20 @@ export function TransactionListPage({ type }: { type: 'expense' | 'income' }) {
             : 'Acompanhe recebimentos previstos, parcelas e receitas fixas. Marque 👍 quando receber.'
         }
         actions={
-          <WriteGate>
-            <Button onClick={() => actions.openTransaction({ type })}>
-              <Plus /> {labels.new}
-            </Button>
-          </WriteGate>
+          <>
+            {isExpense ? null : (
+              <WriteGate>
+                <Button variant="outline" onClick={() => actions.openLoan()}>
+                  <Landmark /> Empréstimo
+                </Button>
+              </WriteGate>
+            )}
+            <WriteGate>
+              <Button onClick={() => actions.openTransaction({ type })}>
+                <Plus /> {labels.new}
+              </Button>
+            </WriteGate>
+          </>
         }
       />
 

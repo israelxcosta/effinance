@@ -662,3 +662,12 @@ export interface InvestmentPortfolioResponse {
   /** Income received in the current year (cents). */
   incomesYear: number;
 }
+
+/** Result of registering a loan (POST /loans). */
+export interface LoanResponse {
+  /** The borrowed amount, received on the credit date. */
+  income: Transaction;
+  /** Pending installments, oldest first. */
+  installments: Transaction[];
+  summary: import('./utils/loan').LoanSummary;
+}

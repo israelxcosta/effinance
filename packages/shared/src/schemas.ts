@@ -651,3 +651,50 @@ export const investmentIncomeInputSchema = z.object({
   amount: amountSchema,
 });
 export type InvestmentIncomeInput = z.input<typeof investmentIncomeInputSchema>;
+
+// ---------------------------------------------------------------------------
+// Loans (empréstimos)
+// ---------------------------------------------------------------------------
+
+/**
+ * A loan: `amount` enters `accountId` on `date` (income) and `installments` pending payments,
+ * adding up to `total`, are due monthly from `firstDueDate`.
+ */
+export const loanInputSchema = z
+  .object({
+    description: z
+      .string()
+      .trim()
+      .min(1, { message: 'Informe a descrição' })
+      .max(100, { message: 'Máximo de 100 caracteres' }),
+    /** Amount borrowed (credited to the account). */
+    amount: amountSchema,
+    /** Total to pay back (sum of the installments). */
+    total: amountSchema,
+    installments: z.int({ message: 'Informe a quantidade de parcelas' }).min(1, { message: 'Mínimo de 1 parcela' }).max(360, { message: 'Máximo de 360 parcelas' }),
+    /** Day the money is credited. */
+    date: isoDateSchema,
+    /** Due date of the first installment (the next ones are monthly). */
+    firstDueDate: isoDateSchema,
+    /** Account that receives the money (and pays the installments by default). */
+    accountId: idSchema,
+    /** Account the installments are paid from; defaults to `accountId`. */
+    paymentAccountId: idSchema.nullish().transform((v) => v ?? null),
+    contactId: idSchema.nullish().transform((v) => v ?? null),
+    /** Installments category; empty = "Financeiro › Empréstimos" (created on first use). */
+    categoryId: idSchema.nullish().transform((v) => v ?? null),
+    subcategoryId: idSchema.nullish().transform((v) => v ?? null),
+    notes: optionalText(1000),
+  })
+  .superRefine((v, ctx) => {
+    if (v.total < v.amount) {
+      ctx.addIssue({ code: 'custom', message: 'O total a pagar não pode ser menor que o valor recebido', path: ['total'] });
+    }
+    if (v.firstDueDate <= v.date) {
+      ctx.addIssue({ code: 'custom', message: 'O 1º vencimento deve ser depois da data do crédito', path: ['firstDueDate'] });
+    }
+    if (v.subcategoryId && !v.categoryId) {
+      ctx.addIssue({ code: 'custom', message: 'Selecione a categoria', path: ['categoryId'] });
+    }
+  });
+export type LoanInput = z.input<typeof loanInputSchema>;

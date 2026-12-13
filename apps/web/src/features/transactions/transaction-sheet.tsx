@@ -135,7 +135,7 @@ interface TransactionSheetProps {
   onOpenChange: (open: boolean) => void;
 }
 
-export function TransactionSheet({ state, onOpenChange }: TransactionSheetProps) {
+export function TransactionSheet({ state, onOpenChange, onLoan }: TransactionSheetProps & { onLoan?: () => void }) {
   const isEdit = state.mode === 'edit' && Boolean(state.transaction);
   const form = useForm<FormValues>({ defaultValues: initialValues(state) });
   const { register, control, handleSubmit, reset, setValue, setError, formState } = form;
@@ -368,6 +368,7 @@ export function TransactionSheet({ state, onOpenChange }: TransactionSheetProps)
         description={isEdit ? 'Atualize os dados do lançamento' : 'Adicionar receita ou despesa'}
         headerExtra={
           isEdit ? null : (
+            <div className="flex flex-col gap-2">
             <SegmentedControl
               variant="card"
               fullWidth
@@ -386,8 +387,15 @@ export function TransactionSheet({ state, onOpenChange }: TransactionSheetProps)
                 { value: 'expense', label: 'Despesa', activeClassName: 'bg-danger text-on-semantic shadow-sm' },
               ]}
             />
+            {type === 'income' && onLoan ? (
+              <button type="button" onClick={onLoan} className="self-end text-xs font-semibold text-brand-text hover:underline">
+                É um empréstimo? Lançar com parcelas e juros
+              </button>
+            ) : null}
+            </div>
           )
         }
+
         footer={
           <>
             <Button variant="ghost" onClick={() => onOpenChange(false)}>

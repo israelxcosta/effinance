@@ -1,3 +1,4 @@
+import { LoanSheet } from '@/features/loans/loan-sheet';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { MoneyInput } from '@/components/ui/money-input';
 import { Switch } from '@/components/ui/switch';
@@ -32,6 +33,8 @@ interface OpenTransactionOptions {
 interface TransactionActions {
   openTransaction: (options: OpenTransactionOptions) => void;
   openTransfer: (mode?: TransferMode, preset?: TransferSheetState['preset']) => void;
+  /** "Empréstimo": money in + installments to pay. */
+  openLoan: () => void;
   edit: (tx: Transaction) => void;
   duplicate: (tx: Transaction) => void;
   remove: (tx: Transaction) => void;
@@ -68,6 +71,8 @@ export function TransactionActionsProvider({ children }: { children: ReactNode }
   const qc = useQueryClient();
   const [txSheet, setTxSheet] = useState<TransactionSheetState>(CLOSED_TX);
   const [transferSheet, setTransferSheet] = useState<TransferSheetState>(CLOSED_TRANSFER);
+  const [loanOpen, setLoanOpen] = useState(false);
+  const loanUsed = useStickyTrue(loanOpen);
   const [toDelete, setToDelete] = useState<Transaction | null>(null);
   const [payTarget, setPayTarget] = useState<Transaction | null>(null);
   const [payAmountTarget, setPayAmountTarget] = useState<Transaction | null>(null);
@@ -108,6 +113,12 @@ export function TransactionActionsProvider({ children }: { children: ReactNode }
     },
     [blocked, screenSource],
   );
+
+  const openLoan = useCallback(() => {
+    if (blocked()) return;
+    setTxSheet((s) => ({ ...s, open: false }));
+    setLoanOpen(true);
+  }, [blocked]);
 
   const edit = useCallback((tx: Transaction) => {
     if (blocked()) return;
@@ -270,6 +281,7 @@ export function TransactionActionsProvider({ children }: { children: ReactNode }
     () => ({
       openTransaction,
       openTransfer,
+      openLoan,
       edit,
       duplicate,
       remove,
@@ -284,7 +296,7 @@ export function TransactionActionsProvider({ children }: { children: ReactNode }
       readOnlyReason,
       setScreenSource,
     }),
-    [openTransaction, openTransfer, edit, duplicate, remove, togglePaid, payOtherAmount, anticipate, attachReceipt, openReceipt, removeReceipt, savingPaidId, readOnlyReason],
+    [openTransaction, openTransfer, openLoan, edit, duplicate, remove, togglePaid, payOtherAmount, anticipate, attachReceipt, openReceipt, removeReceipt, savingPaidId, readOnlyReason],
   );
 
   const isSeries = Boolean(toDelete?.recurrenceId) && toDelete?.type !== 'transfer';
@@ -294,7 +306,14 @@ export function TransactionActionsProvider({ children }: { children: ReactNode }
       {children}
       {/* Mounted on first use so their option queries don't run on every page load. */}
       {txSheetUsed ? (
-        <TransactionSheet state={txSheet} onOpenChange={(open) => setTxSheet((s) => (open ? s : { ...s, open: false }))} />
+        <TransactionSheet state={txSheet} onOpenChange={(open) => setTxSheet((s) => (open ? s : { ...s, open: false }))} onLoan={openLoan} />
+      ) : null}
+      {loanUsed ? (
+        <LoanSheet
+          open={loanOpen}
+          onOpenChange={setLoanOpen}
+          defaultAccountId={screenSource?.startsWith('account:') ? screenSource.slice('account:'.length) : undefined}
+        />
       ) : null}
       {transferSheetUsed ? (
         <TransferSheet

@@ -133,6 +133,9 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
                 <Command.Item value="nova receita" className={itemClass} onSelect={() => run(() => actions.openTransaction({ type: 'income' }))}>
                   <Plus className="!text-success" /> Nova receita
                 </Command.Item>
+                <Command.Item value="empréstimo emprestimo" className={itemClass} onSelect={() => run(() => actions.openLoan())}>
+                  <Landmark /> Lançar empréstimo
+                </Command.Item>
                 <Command.Item value="transferir entre contas" className={itemClass} onSelect={() => run(() => actions.openTransfer('transfer'))}>
                   <ArrowLeftRight /> Transferir entre contas
                 </Command.Item>
