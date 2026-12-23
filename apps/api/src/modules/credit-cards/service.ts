@@ -64,7 +64,7 @@ export function buildInvoiceSummary(
 }
 
 /** total / unpaid per (card, invoice month). */
-async function invoiceTotals(
+export async function invoiceTotals(
   db: DbExecutor,
   cardIds: string[],
   months?: MonthKey[],

@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, gte, ilike, inArray, lte, ne, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, gte, ilike, inArray, isNotNull, lte, ne, not, or, sql, type SQL } from 'drizzle-orm';
 import {
   buildOccurrenceDates,
   minISO,
@@ -16,6 +16,7 @@ import {
 import type { z } from 'zod';
 import type { DbExecutor } from '../../db/client';
 import { recognizedDate } from './recognition';
+import { buildInvoiceSummary, invoiceTotals } from '../credit-cards/service';
 import { creditCards, recurrences, transactions, type NewTransactionRow, type RecurrenceTemplate } from '../../db/schema';
 import { today } from '../../lib/clock';
 import { ValidationError } from '../../lib/errors';
@@ -93,18 +94,130 @@ function buildFilters(workspaceId: string, q: TransactionQuery): SQL[] {
   if (q.search) {
     const pattern = likePattern(q.search);
     // Notes are encrypted, so only the description is searchable.
-    where.push(ilike(transactions.description, pattern));
+    const byDescription = ilike(transactions.description, pattern);
+    // "Fatura <cartão>" finds the invoice row, whose purchases have other descriptions.
+    where.push(
+      q.cardView === 'invoices'
+        ? or(
+            byDescription,
+            sql`(${isCardPurchase} and exists (select 1 from ${creditCards} cc where cc.id = ${transactions.creditCardId} and ('Fatura ' || cc.name) ilike ${pattern}))`,
+          )!
+        : byDescription,
+    );
   }
   return where;
+}
+
+/** Rows folded into invoices when `cardView = invoices`. */
+const isCardPurchase = and(
+  eq(transactions.type, 'expense'),
+  isNotNull(transactions.creditCardId),
+  isNotNull(transactions.invoiceMonth),
+)!;
+
+/** One row per (card, invoice month) with purchases matching `where`. */
+async function invoiceRows(db: DbExecutor, where: SQL | undefined, q: TransactionQuery): Promise<{ row: Transaction; unpaid: number }[]> {
+  const groups = await db
+    .select({
+      cardId: transactions.creditCardId,
+      month: transactions.invoiceMonth,
+      amount: sumOf(transactions.amount),
+      unpaid: sumOf(sql`case when not ${transactions.paid} then ${transactions.amount} else 0 end`),
+      count: countAll(),
+      paidAt: sql<string | null>`max(${transactions.paidAt})::text`,
+    })
+    .from(transactions)
+    .where(and(where, isCardPurchase))
+    .groupBy(transactions.creditCardId, transactions.invoiceMonth);
+  if (groups.length === 0) return [];
+
+  const cardIds = [...new Set(groups.map((g) => g.cardId!))];
+  const [cards, totals] = await Promise.all([
+    db.select().from(creditCards).where(inArray(creditCards.id, cardIds)),
+    invoiceTotals(db, cardIds, [...new Set(groups.map((g) => g.month!))]),
+  ]);
+  const cardMap = new Map(cards.map((c) => [c.id, c]));
+  const now = today();
+  // Paid/pending split an invoice by its own state; these filters pick some of its purchases.
+  const contentFilter = Boolean(q.categoryId || q.contactId || q.search || q.origin || q.recurrenceKind || q.accountId);
+
+  return groups.map((g) => {
+    const card = cardMap.get(g.cardId!)!;
+    const month = g.month!;
+    const full = totals.get(`${card.id}:${month}`);
+    const summary = buildInvoiceSummary(card, month, full, now);
+    const paid = g.unpaid === 0;
+    const paidAt = paid ? g.paidAt : null;
+    const expected =
+      q.status === 'all' ? summary.total : q.status === 'paid' ? summary.total - summary.unpaidTotal : summary.unpaidTotal;
+    const created = card.createdAt.toISOString();
+    const row: Transaction = {
+      id: `invoice:${card.id}:${month}`,
+      invoice: { ...summary, count: g.count, partial: contentFilter && g.amount !== expected },
+      type: 'expense',
+      description: `Fatura ${card.name}`,
+      amount: g.amount,
+      date: summary.dueDate,
+      paid,
+      paidAt,
+      effectiveDate: paidAt ?? summary.dueDate,
+      overdue: !paid && summary.dueDate < now,
+      accountId: null,
+      toAccountId: null,
+      creditCardId: card.id,
+      invoiceMonth: month,
+      categoryId: null,
+      subcategoryId: null,
+      contactId: null,
+      paymentMethod: null,
+      notes: null,
+      transferKind: null,
+      recurrenceId: null,
+      recurrenceKind: 'single',
+      frequency: null,
+      installmentNumber: null,
+      installmentTotal: null,
+      occurrenceNumber: null,
+      splitGroupId: null,
+      origin: 'manual',
+      importBatchId: null,
+      receipt: null,
+      createdAt: created,
+      updatedAt: created,
+      category: null,
+      subcategory: null,
+      account: null,
+      toAccount: null,
+      creditCard: { id: card.id, name: card.name, bank: card.bank, brand: card.brand, color: card.color },
+      contact: null,
+    };
+    return { row, unpaid: g.unpaid };
+  });
+}
+
+function compareRows(sort: TransactionQuery['sort']) {
+  const byDate = (a: { date: string }, b: { date: string }) => (a.date === b.date ? 0 : a.date < b.date ? -1 : 1);
+  return (a: { date: string; amount: number }, b: { date: string; amount: number }) =>
+    sort === 'date_desc'
+      ? -byDate(a, b)
+      : sort === 'amount_desc'
+        ? b.amount - a.amount || byDate(a, b)
+        : sort === 'amount_asc'
+          ? a.amount - b.amount || byDate(a, b)
+          : byDate(a, b);
 }
 
 export async function listTransactions(
   db: DbExecutor,
   workspaceId: string,
   q: TransactionQuery,
+  extra?: SQL,
 ): Promise<TransactionListResponse> {
   await ensureMaterialized(db, workspaceId, q.to);
-  const where = and(...buildFilters(workspaceId, q));
+  const matching = and(...buildFilters(workspaceId, q), extra);
+  const grouped = q.cardView === 'invoices';
+  const where = grouped ? and(matching, not(isCardPurchase)) : matching;
+  const invoices = grouped ? await invoiceRows(db, matching, q) : [];
   const now = today();
 
   const order =
@@ -115,6 +228,7 @@ export async function listTransactions(
         : q.sort === 'amount_asc'
           ? [asc(transactions.amount), asc(transactions.date)]
           : [asc(transactions.date), asc(transactions.createdAt)];
+  const start = (q.page - 1) * q.pageSize;
 
   const [rows, [summary]] = await Promise.all([
     db
@@ -122,8 +236,9 @@ export async function listTransactions(
       .from(transactions)
       .where(where)
       .orderBy(...order)
-      .limit(q.pageSize)
-      .offset((q.page - 1) * q.pageSize),
+      // Invoices are merged in below: rows up to the end of the page may be pushed into it.
+      .limit(invoices.length ? start + q.pageSize : q.pageSize)
+      .offset(invoices.length ? 0 : start),
     db
       .select({
         count: countAll(),
@@ -139,22 +254,30 @@ export async function listTransactions(
       .where(where),
   ]);
 
-  return {
-    items: await toTransactions(db, rows),
-    total: summary?.count ?? 0,
-    page: q.page,
-    pageSize: q.pageSize,
-    summary: {
-      count: summary?.count ?? 0,
-      total: summary?.total ?? 0,
-      paid: summary?.paid ?? 0,
-      pending: summary?.pending ?? 0,
-      overdue: summary?.overdue ?? 0,
-      overdueCount: summary?.overdueCount ?? 0,
-      income: summary?.income ?? 0,
-      expense: summary?.expense ?? 0,
-    },
-  };
+  let items: Transaction[];
+  if (invoices.length) {
+    const page = [...rows, ...invoices.map((i) => i.row)].sort(compareRows(q.sort)).slice(start, start + q.pageSize);
+    const dtos = new Map((await toTransactions(db, page.filter((r) => 'workspaceId' in r))).map((t) => [t.id, t]));
+    items = page.map((r) => ('workspaceId' in r ? dtos.get(r.id)! : r));
+  } else {
+    items = await toTransactions(db, rows);
+  }
+
+  const total = { count: 0, total: 0, paid: 0, pending: 0, overdue: 0, overdueCount: 0, income: 0, expense: 0, ...summary };
+  for (const { row, unpaid } of invoices) {
+    // A partially paid invoice counts on both sides.
+    total.count += 1;
+    total.total += row.amount;
+    total.expense += row.amount;
+    total.pending += unpaid;
+    total.paid += row.amount - unpaid;
+    if (row.overdue) {
+      total.overdue += unpaid;
+      total.overdueCount += 1;
+    }
+  }
+
+  return { items, total: total.count, page: q.page, pageSize: q.pageSize, summary: total };
 }
 
 export async function getTransaction(db: DbExecutor, workspaceId: string, id: string): Promise<Transaction> {

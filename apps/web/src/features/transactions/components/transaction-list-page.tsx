@@ -83,6 +83,8 @@ export function TransactionListPage({ type }: { type: 'expense' | 'income' }) {
       page,
       pageSize: PAGE_SIZE,
       sort: 'date_asc' as const,
+      // Card purchases show up as one bill per invoice, not one by one.
+      cardView: 'invoices' as const,
     }),
     [type, status, range.from, range.to, categoryId, contactId, sourceKind, sourceId, search, origin, page],
   );
@@ -170,7 +172,7 @@ export function TransactionListPage({ type }: { type: 'expense' | 'income' }) {
             <Input
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
-              placeholder="Buscar descrição ou observação"
+              placeholder="Buscar descrição"
               className="h-10 pl-9 text-label"
               aria-label="Buscar"
             />

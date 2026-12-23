@@ -5,6 +5,7 @@ import { formatBRL, formatDateBR, todayISO, type TransactionListResponse } from 
 import { api } from '@/lib/api';
 import { qk } from '@/lib/query-keys';
 import { cn } from '@/lib/utils';
+import { invoiceHref } from '@/features/cards/invoice-row';
 import { useTransactionActions } from '@/features/transactions/transaction-actions';
 import {
   DropdownMenu,
@@ -15,16 +16,16 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 
-/** Overdue bills (payables and receivables). Card purchases are settled through the invoice. */
+/** Overdue bills (payables and receivables); each card invoice is one bill. */
 export function useOverdueBills() {
   return useQuery({
     queryKey: qk.transactions({ status: 'overdue', bell: true }),
     queryFn: () =>
       api<TransactionListResponse>('/transactions', {
-        query: { status: 'overdue', to: todayISO(), pageSize: 100, sort: 'date_asc' },
+        query: { status: 'overdue', to: todayISO(), pageSize: 100, sort: 'date_asc', cardView: 'invoices' },
       }),
     staleTime: 60_000,
-    select: (data) => data.items.filter((t) => !(t.creditCardId && t.type !== 'transfer')),
+    select: (data) => data.items,
   });
 }
 
@@ -59,7 +60,7 @@ export function Notifications({ className }: { className?: string }) {
           <p className="px-2.5 py-3 text-sm text-muted">Tudo em dia por aqui. 🎉</p>
         ) : (
           items.slice(0, 6).map((t) => (
-            <DropdownMenuItem key={t.id} onSelect={() => actions.edit(t)}>
+            <DropdownMenuItem key={t.id} onSelect={() => (t.invoice ? navigate(invoiceHref(t.invoice)) : actions.edit(t))}>
               <span className="flex min-w-0 flex-1 flex-col">
                 <span className="truncate">{t.description}</span>
                 <span className="text-xs text-danger">Venceu em {formatDateBR(t.date)}</span>

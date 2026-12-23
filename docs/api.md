@@ -127,6 +127,9 @@ com a própria Aplicação, vinculada por `purchaseId` (migração 0011); retira
   posterior à data da compra. Pagar a fatura marca as compras como pagas e cria a transferência.
   O cartão traz `currentInvoice` (a que recebe compras hoje) e `pendingInvoices` (anteriores ainda
   com saldo a pagar, mais antiga primeiro).
+  `GET /transactions?cardView=invoices` troca as compras do cartão por uma linha por fatura (`invoice`,
+  id `invoice:<cartão>:<mês>`, data = vencimento); `partial` = o filtro pega só parte da fatura.
+  Excluir um pagamento (`DELETE /transfers/:id`) reabre só as compras que ele quitou.
 - **Relatórios por competência** (categorias, contatos, comparação, visão geral, resumo mensal do
   dashboard e filtro de período de `/transactions`) usam `date`, exceto compras no cartão, que contam
   no **vencimento da fatura** (`recognizedDate`, `modules/transactions/recognition.ts`); **fluxo de caixa** usa a data efetiva e só movimentos de contas, com

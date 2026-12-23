@@ -124,7 +124,7 @@ export function TransactionActionsProvider({ children }: { children: ReactNode }
     if (blocked()) return;
     if (tx.type === 'transfer') {
       if (tx.transferKind === 'card_payment') {
-        toast.info('Pagamentos de fatura são gerenciados na tela do cartão.');
+        toast.info('Para mudar este pagamento, desfaça-o no menu “…” e pague a fatura de novo.');
         return;
       }
       setTransferSheet({ open: true, mode: 'transfer', transfer: tx });
@@ -263,7 +263,7 @@ export function TransactionActionsProvider({ children }: { children: ReactNode }
     try {
       if (toDelete.type === 'transfer') await deleteTransfer.mutateAsync(toDelete.id);
       else await deleteTx.mutateAsync({ id: toDelete.id, scope });
-      toast.success('Lançamento excluído');
+      toast.success(toDelete.transferKind === 'card_payment' ? 'Pagamento desfeito' : 'Lançamento excluído');
       setToDelete(null);
     } catch (error) {
       toastError(error);
@@ -299,6 +299,7 @@ export function TransactionActionsProvider({ children }: { children: ReactNode }
     [openTransaction, openTransfer, openLoan, edit, duplicate, remove, togglePaid, payOtherAmount, anticipate, attachReceipt, openReceipt, removeReceipt, savingPaidId, readOnlyReason],
   );
 
+  const undoingInvoice = toDelete?.transferKind === 'card_payment';
   const isSeries = Boolean(toDelete?.recurrenceId) && toDelete?.type !== 'transfer';
 
   return (
@@ -332,11 +333,13 @@ export function TransactionActionsProvider({ children }: { children: ReactNode }
       <ConfirmDialog
         open={Boolean(toDelete) && !isSeries}
         onOpenChange={(o) => !o && setToDelete(null)}
-        title="Excluir lançamento?"
+        title={undoingInvoice ? 'Desfazer pagamento da fatura?' : 'Excluir lançamento?'}
         description={
-          toDelete ? `"${toDelete.description}" de ${formatBRL(toDelete.amount)} será excluído. Esta ação não pode ser desfeita.` : undefined
+          toDelete && undoingInvoice
+            ? `${formatBRL(toDelete.amount)} voltam para a conta e as compras desta fatura ficam em aberto.`
+            : toDelete ? `"${toDelete.description}" de ${formatBRL(toDelete.amount)} será excluído. Esta ação não pode ser desfeita.` : undefined
         }
-        confirmLabel="Excluir"
+        confirmLabel={undoingInvoice ? 'Desfazer pagamento' : 'Excluir'}
         loading={deleteTx.isPending || deleteTransfer.isPending}
         onConfirm={() => void confirmDelete('one')}
       />

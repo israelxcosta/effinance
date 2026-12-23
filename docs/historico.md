@@ -56,6 +56,8 @@ diário no fim. Seja curto: o arquivo inteiro entra no contexto. Detalhes ficam 
   fatura (vencimento)**, não na data da compra: cada parcela entra nas categorias, no dashboard, nos
   relatórios e em Contas a pagar no mês de vencimento da sua fatura (`recognizedDate`). A data da
   compra continua sendo a mostrada na linha.
+- **Decisão do usuário (2026-12-23):** Contas a pagar **não lista compras do cartão uma a uma**: cada
+  fatura é um lançamento só ("Fatura <cartão>", vencimento e total). As compras ficam na tela do cartão.
 - **Decisão do usuário (2026-11-26):** compras parceladas entram nos relatórios e nas categorias **mês a
   mês, pelas parcelas** (regime de caixa): 1.000 em 5x = 200/mês em Vestuário, não 1.000 na compra.
   Nada de chave "pela compra / pelas parcelas" por enquanto (foi proposta e adiada). Despesas comuns
@@ -314,4 +316,5 @@ diário no fim. Seja curto: o arquivo inteiro entra no contexto. Detalhes ficam 
 - 2026-12-12: compras no cartão passam a contar no vencimento da fatura em relatórios, dashboard e filtros de período (decisão acima).
 - 2026-12-12: corretoras (contas de investimento) saem do "Conta ou Cartão" do lançamento de receita/despesa, do popup de pagamento e dos diálogos de pagar; só aparecem se o lançamento já usa uma. Dinheiro de corretora se move por transferência, compra, venda e provento em Investimentos.
 - 2026-12-13: **Empréstimo** (Contas a receber › "Empréstimo", "É um empréstimo?" na nova receita e na paleta de comandos): valor recebido entra como receita recebida em "Empréstimos" na conta escolhida; parcelas viram despesas pendentes em "Financeiro › Empréstimos" (criadas no 1º uso), mensais a partir do 1º vencimento. Parcela e total a pagar se ajustam juntos; juros, taxa a.m. e a.a. (tabela Price) calculados na tela e gravados nas observações. Entrada conta como receita e parcelas como despesa: no fim do empréstimo o saldo líquido é o custo dos juros. POST /loans.
-
+- 2026-12-23: **fatura como conta única** (decisão acima): `GET /transactions?cardView=invoices` (linhas `invoice`), usado em Contas a pagar, sino, "Contas atrasadas" e próximos vencimentos do dashboard (os três ignoravam o cartão). 👎 na linha paga a fatura; a linha abre as compras. Com filtro (categoria, busca…) a linha mostra só a parte da fatura que bate com o filtro.
+- 2026-12-23: revisão geral dos números: `test/consistency.test.ts` cruza dashboard, relatórios, contas a pagar, cartões, extrato, fluxo de caixa e investimentos sobre a demo inteira (9 meses). Corrigido: fatura só vence no dia seguinte ao vencimento; "Desfazer pagamento" da fatura (não existia na tela) e, com dois pagamentos, reabre só as compras daquele; pagar fatura não oferece corretoras; fixas do dashboard contam o cartão no vencimento. Pendente (não alterado): o saldo previsto do Extrato não desconta as faturas a vencer, o Fluxo de caixa sim.

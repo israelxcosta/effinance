@@ -89,6 +89,73 @@ describe('credit cards', () => {
     expect(nu.currentInvoice).toMatchObject({ month: '2026-11', total: 30000 });
   });
 
+  it('lists each invoice as one bill in "Contas a pagar"', async () => {
+    // today = 2026-10-20; Nubank closes on 3 and is due on 10.
+    const food = (await c.get('/categories?type=expense')).body.find((x: any) => x.name === 'Alimentação');
+    await buy(nubankCard, '2026-09-20', 7000, { description: 'Mercado', categoryId: food.id });
+    await buy(nubankCard, '2026-10-01', 3000, { description: 'Livro' }); // both: invoice 2026-10, due 10/10
+    await buy(nubankCard, '2026-10-15', 5000, { description: 'Cinema' }); // invoice 2026-11, due 10/11
+    await c.post('/transactions', { type: 'expense', description: 'Aluguel', amount: 90000, date: '2026-10-25', accountId: account });
+    const bills = (q: string) => c.get(`/transactions?type=expense&cardView=invoices&${q}`).then((r) => r.body);
+    const rows = (b: any) => b.items.map((t: any) => [t.description, t.date, t.amount]);
+
+    const october = await bills('from=2026-10-01&to=2026-10-31');
+    expect(rows(october)).toEqual([['Fatura Nubank Ultravioleta', '2026-10-10', 10000], ['Aluguel', '2026-10-25', 90000]]);
+    expect(october.items[0]).toMatchObject({ paid: false, overdue: true, invoice: { month: '2026-10', status: 'overdue', count: 2, unpaidTotal: 10000, partial: false } });
+    expect(october.summary).toMatchObject({ count: 2, total: 100000, pending: 100000, overdue: 10000, overdueCount: 1 });
+    expect(rows(await bills('from=2026-11-01&to=2026-11-30'))).toEqual([['Fatura Nubank Ultravioleta', '2026-11-10', 5000]]);
+
+    // Pages cut across invoices and other bills.
+    const page = (n: number) => bills(`from=2026-10-01&to=2026-11-30&pageSize=1&page=${n}`);
+    expect((await Promise.all([1, 2, 3].map(page))).flatMap(rows).map((r) => r[1])).toEqual(['2026-10-10', '2026-10-25', '2026-11-10']);
+
+    // Filters show the part of the invoice they match; the card name finds the invoice.
+    const byCategory = await bills(`from=2026-10-01&to=2026-10-31&categoryId=${food.id}`);
+    expect(byCategory.items).toMatchObject([{ amount: 7000, invoice: { partial: true, count: 1, unpaidTotal: 10000 } }]);
+    expect((await bills('from=2026-10-01&to=2026-10-31&search=livro')).items).toMatchObject([{ amount: 3000, invoice: { partial: true } }]);
+    expect((await bills('from=2026-10-01&to=2026-10-31&search=fatura%20nub')).items).toMatchObject([{ amount: 10000, invoice: { partial: false } }]);
+
+    // The dashboard counts the invoice among overdue and upcoming bills.
+    const dash = (await c.get('/dashboard?month=2026-10')).body;
+    expect(dash.overdue).toEqual({ count: 1, amount: 10000 });
+    expect(rows({ items: dash.upcoming })).toEqual([['Fatura Nubank Ultravioleta', '2026-10-10', 10000], ['Aluguel', '2026-10-25', 90000]]);
+
+    // Paid: one paid bill; a purchase registered later leaves it partly paid.
+    await c.post(`/credit-cards/${nubankCard}/invoices/2026-10/pay`, { accountId: account, date: '2026-10-18' });
+    expect((await bills('from=2026-10-01&to=2026-10-31&status=paid')).items).toMatchObject([{ amount: 10000, paid: true, paidAt: '2026-10-18', overdue: false }]);
+    expect((await bills('status=overdue')).items).toEqual([]);
+    await buy(nubankCard, '2026-10-02', 2000);
+    const partly = await bills('from=2026-10-01&to=2026-10-31&search=fatura');
+    expect(partly.items).toMatchObject([{ amount: 12000, paid: false, invoice: { unpaidTotal: 2000, partial: false } }]);
+    expect(partly.summary).toMatchObject({ total: 12000, paid: 10000, pending: 2000, overdue: 2000 });
+  });
+
+  it('an invoice is overdue only after its due date', async () => {
+    const card = (await c.post('/credit-cards', { name: 'Vence hoje', bank: 'nubank', brand: 'visa', limit: 100000, closingDay: 12, dueDay: 20, color: '#820AD1' })).body.id;
+    await buy(card, '2026-10-05', 5000); // due 2026-10-20 = today
+    expect((await c.get(`/credit-cards/${card}/invoices/2026-10`)).body.status).toBe('closed');
+    expect((await c.get('/dashboard?month=2026-10')).body.overdue.count).toBe(0);
+  });
+
+  it('undoing one of two payments reopens only what it settled', async () => {
+    const invoice = async () => (await c.get(`/credit-cards/${nubankCard}/invoices/2026-10`)).body;
+    const pay = (date: string) => c.post(`/credit-cards/${nubankCard}/invoices/2026-10/pay`, { accountId: account, date });
+    for (const second of ['2026-10-19', '2026-10-18']) {
+      await buy(nubankCard, '2026-09-20', 7000);
+      await pay('2026-10-18');
+      await buy(nubankCard, '2026-10-01', 3000);
+      await pay(second);
+      const { payments } = await invoice();
+      const [first, last] = [7000, 3000].map((a) => payments.find((p: any) => p.amount === a));
+      expect((await c.del(`/transfers/${last.id}`)).status).toBe(204);
+      expect(await invoice()).toMatchObject({ total: 10000, unpaidTotal: 3000 });
+      expect((await c.del(`/transfers/${first.id}`)).status).toBe(204);
+      expect(await invoice()).toMatchObject({ total: 10000, unpaidTotal: 10000, payments: [] });
+      expect((await c.get(`/accounts/${account}`)).body.balance).toBe(1000000);
+      for (const t of (await invoice()).transactions) await c.del(`/transactions/${t.id}`);
+    }
+  });
+
   it('assigns purchases to invoices by closing day', async () => {
     const before = await buy(nubankCard, '2026-10-02', 10000);
     const onClosing = await buy(nubankCard, '2026-10-03', 20000);

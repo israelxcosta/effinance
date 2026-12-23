@@ -11,11 +11,11 @@ import {
   getInvoiceDates,
   monthKey,
   parseISODate,
-  todayISO,
   transactionInputSchema,
   type ISODate,
   type TransactionInput,
 } from '@effinance/shared';
+import { today as clockToday } from '../lib/clock';
 import type { DbExecutor } from './client';
 import { accounts, categories, creditCards, subscriptions, transactions, users, workspaceMembers, workspaces } from './schema';
 import { withTenant } from '../lib/tenant';
@@ -76,7 +76,7 @@ function makeCnpj(base: string): string {
 }
 
 async function seedPersonal(db: DbExecutor, workspaceId: string): Promise<number> {
-  const today = todayISO();
+  const today = clockToday();
   const rand = mulberry32(20261020);
   const between = (min: number, max: number) => Math.round(min + rand() * (max - min));
   const dayIn = (month: string, day: number): ISODate => {
@@ -715,7 +715,7 @@ async function seedFamily(db: DbExecutor, ownerId: string, partnerId: string): P
       includeInTotal: true,
       archived: false,
     });
-    const today = todayISO();
+    const today = clockToday();
     const month = monthKey(today);
     const base = { accountId: joint.id, creditCardId: null, contactId: null, paymentMethod: 'pix' as const, notes: null };
     const fixed = (description: string, amount: number, day: number, cat: ReturnType<typeof find>) =>
@@ -771,7 +771,7 @@ async function seedIntegrations(db: DbExecutor, workspaceId: string, userId: str
   const { connection } = await createConnection(ctx, workspaceId, userId, itemId);
   const bankFeed = connection.accounts.find((a) => a.kind === 'bank')!;
   await linkAccounts(db, workspaceId, connection.id, {
-    links: [{ connectionAccountId: bankFeed.id, target: { kind: 'new' }, syncFrom: addDays(todayISO(), -10) }],
+    links: [{ connectionAccountId: bankFeed.id, target: { kind: 'new' }, syncFrom: addDays(clockToday(), -10) }],
   });
   await syncConnection(ctx, workspaceId, connection.id, { userId });
 
@@ -779,7 +779,7 @@ async function seedIntegrations(db: DbExecutor, workspaceId: string, userId: str
     tx.select({ id: creditCards.id }).from(creditCards).where(and(eq(creditCards.workspaceId, workspaceId), eq(creditCards.name, 'Nubank Mastercard'))),
   );
   if (!card) return;
-  const day = (n: number) => addDays(todayISO(), -n);
+  const day = (n: number) => addDays(clockToday(), -n);
   const content = [
     'date,title,amount',
     `${day(5)},Livraria Exemplo,89.90`,

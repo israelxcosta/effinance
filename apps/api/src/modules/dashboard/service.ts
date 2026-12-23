@@ -1,4 +1,4 @@
-import { and, asc, between, eq, inArray, isNotNull, isNull, lt, lte, sql } from 'drizzle-orm';
+import { and, asc, between, eq, inArray, isNotNull, sql } from 'drizzle-orm';
 import {
   addDays,
   addMonthKey,
@@ -15,13 +15,14 @@ import type { DbExecutor } from '../../db/client';
 import { categories, creditCards, transactions } from '../../db/schema';
 import { recognizedDate, recognizedMonth } from '../transactions/recognition';
 import { today } from '../../lib/clock';
-import { countAll, sumOf } from '../../lib/sql';
+import { sumOf } from '../../lib/sql';
 import { listAccountsWithBalances } from '../accounts/service';
 import { committedCardDebt, toCreditCards } from '../credit-cards/service';
 import { listGoals } from '../goals/service';
 import { buildInsights } from '../reports/insights';
 import { toCategoryAmounts, toCategoryTotalMap, totalsByCategory } from '../reports/service';
 import { toTransactions } from '../transactions/mapper';
+import { listTransactions } from '../transactions/service';
 import { ensureMaterialized } from '../transactions/series';
 
 /** Competence summaries for each month in [first, last] (card purchases on their invoice due date). */
@@ -147,14 +148,16 @@ export async function getDashboard(db: DbExecutor, workspaceId: string, month: M
   const { from, to } = monthRange(month);
   await ensureMaterialized(db, workspaceId, to);
 
-  const pendingBase = and(
-    eq(transactions.workspaceId, workspaceId),
-    inArray(transactions.type, ['income', 'expense']),
-    eq(transactions.paid, false),
-    isNull(transactions.creditCardId),
-  );
+  // Bills to pay/receive as in "Contas a pagar": each card invoice is one bill, on its due date.
+  const bills = (q: Partial<Parameters<typeof listTransactions>[2]>) =>
+    listTransactions(
+      db,
+      workspaceId,
+      { status: 'pending', sort: 'date_asc', cardView: 'invoices', page: 1, pageSize: 1, ...q },
+      inArray(transactions.type, ['income', 'expense']),
+    );
 
-  const [accounts, cardRows, goals, monthlyAll, expenseTotals, incomeTotals, prevExpenseTotals, upcomingRows, overdueRow, upcomingWeekRow, fixedRows, cats] =
+  const [accounts, cardRows, goals, monthlyAll, expenseTotals, incomeTotals, prevExpenseTotals, upcomingBills, overdueBills, weekBills, fixedRows, cats] =
     await Promise.all([
       listAccountsWithBalances(db, workspaceId),
       db
@@ -167,20 +170,9 @@ export async function getDashboard(db: DbExecutor, workspaceId: string, month: M
       totalsByCategory(db, workspaceId, from, to, 'expense'),
       totalsByCategory(db, workspaceId, from, to, 'income'),
       totalsByCategory(db, workspaceId, monthRange(addMonthKey(month, -1)).from, monthRange(addMonthKey(month, -1)).to, 'expense'),
-      db
-        .select()
-        .from(transactions)
-        .where(and(pendingBase, lte(transactions.date, addDays(now, 15))))
-        .orderBy(asc(transactions.date), asc(transactions.createdAt))
-        .limit(10),
-      db
-        .select({ count: countAll(), amount: sumOf(transactions.amount) })
-        .from(transactions)
-        .where(and(pendingBase, eq(transactions.type, 'expense'), lt(transactions.date, now))),
-      db
-        .select({ count: countAll(), amount: sumOf(transactions.amount) })
-        .from(transactions)
-        .where(and(pendingBase, eq(transactions.type, 'expense'), between(transactions.date, now, addDays(now, 7)))),
+      bills({ to: addDays(now, 15), pageSize: 10 }),
+      bills({ type: 'expense', status: 'overdue' }),
+      bills({ type: 'expense', from: now, to: addDays(now, 7) }),
       db
         .select()
         .from(transactions)
@@ -188,7 +180,7 @@ export async function getDashboard(db: DbExecutor, workspaceId: string, month: M
           and(
             eq(transactions.workspaceId, workspaceId),
             eq(transactions.recurrenceKind, 'fixed'),
-            between(transactions.date, from, to),
+            between(recognizedDate, from, to),
           ),
         )
         .orderBy(asc(transactions.date)),
@@ -215,9 +207,10 @@ export async function getDashboard(db: DbExecutor, workspaceId: string, month: M
   const expensesByCategory = toCategoryAmounts(expenseTotals, catMap);
   const incomeByCategory = toCategoryAmounts(incomeTotals, catMap);
   const fixedExpenseTotal = fixedRows.filter((r) => r.type === 'expense').reduce((a, r) => a + r.amount, 0);
-  const overdue = { count: overdueRow[0]?.count ?? 0, amount: overdueRow[0]?.amount ?? 0 };
+  const overdue = { count: overdueBills.summary.overdueCount, amount: overdueBills.summary.overdue };
 
-  const [upcoming, fixed] = await Promise.all([toTransactions(db, upcomingRows), toTransactions(db, fixedRows)]);
+  const upcoming = upcomingBills.items;
+  const fixed = await toTransactions(db, fixedRows);
 
   return {
     month,
@@ -254,7 +247,7 @@ export async function getDashboard(db: DbExecutor, workspaceId: string, month: M
       cards: cards.map((c) => ({ name: c.name, usedLimit: c.usedLimit, limit: c.limit })),
       goals,
       fixedExpense: fixedExpenseTotal,
-      upcomingWeek: { count: upcomingWeekRow[0]?.count ?? 0, amount: upcomingWeekRow[0]?.amount ?? 0 },
+      upcomingWeek: { count: weekBills.summary.count, amount: weekBills.summary.pending },
       previousLabel: 'mês anterior',
     }),
   };

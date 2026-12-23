@@ -57,7 +57,7 @@ export function getInvoiceStatus(
   options: { total: number; unpaidTotal: number; today: ISODate },
 ): InvoiceStatus {
   if (options.total > 0 && options.unpaidTotal === 0) return 'paid';
-  if (options.today >= dates.dueDate && options.unpaidTotal > 0) return 'overdue';
+  if (options.today > dates.dueDate && options.unpaidTotal > 0) return 'overdue';
   if (options.today >= dates.closingDate) return 'closed';
   return 'open';
 }

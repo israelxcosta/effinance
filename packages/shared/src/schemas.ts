@@ -462,6 +462,11 @@ export const transactionQuerySchema = paginationQuerySchema.extend({
   origin: z.enum(['manual', 'file', 'open_finance']).optional(),
   search: z.string().trim().max(80).optional(),
   sort: z.enum(['date_asc', 'date_desc', 'amount_desc', 'amount_asc']).default('date_asc'),
+  /**
+   * invoices: card purchases are not listed one by one; each invoice is a single row (due date and
+   * amount to pay), as in "Contas a pagar". purchases: one row per purchase.
+   */
+  cardView: z.enum(['purchases', 'invoices']).default('purchases'),
 });
 export type TransactionQuery = z.input<typeof transactionQuerySchema>;
 

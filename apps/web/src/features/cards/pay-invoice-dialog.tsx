@@ -70,7 +70,7 @@ export function PayInvoiceDialog({ open, onOpenChange, card, invoice }: Props) {
         <Field label="Pagar com" hint={selected ? `Saldo atual: ${formatBRL(selected.balance)}` : undefined}>
           <Select value={accountId} onChange={(e) => setAccountId(e.target.value)}>
             <option value="">Selecione a conta</option>
-            {(accounts.data ?? []).filter((a) => !a.archived).map((a) => (
+            {(accounts.data ?? []).filter((a) => !a.archived && a.type !== 'investment').map((a) => (
               <option key={a.id} value={a.id}>{a.name}</option>
             ))}
           </Select>

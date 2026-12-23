@@ -210,6 +210,13 @@ export interface RefCard {
   color: string;
 }
 
+export interface InvoiceRowInfo extends InvoiceSummary {
+  /** Purchases counted in the row. */
+  count: number;
+  /** A filter (category, contact, search…) matches only part of the invoice: `amount` is that part. */
+  partial: boolean;
+}
+
 export interface Transaction {
   id: string;
   /**
@@ -217,6 +224,11 @@ export interface Transaction {
    * edit, delete or pay). The id is the sale's.
    */
   investmentSaleId?: string;
+  /**
+   * Set on the row that stands for a whole card invoice (`cardView=invoices`; not a real transaction:
+   * it is paid through POST /credit-cards/:id/invoices/:month/pay). The id is `invoice:<card>:<month>`.
+   */
+  invoice?: InvoiceRowInfo;
   type: TransactionType;
   description: string;
   amount: number;

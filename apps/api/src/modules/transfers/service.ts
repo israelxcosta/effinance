@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, lte, or, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, lte, or, type SQL } from 'drizzle-orm';
 import {
   TRANSFER_KIND_LABELS,
   type Paginated,
@@ -93,24 +93,38 @@ export async function updateTransfer(
   return dto!;
 }
 
-/** Deleting an invoice payment reopens the purchases of that invoice. */
+/** Deleting an invoice payment reopens the purchases it settled (another payment's stay paid). */
 export async function deleteTransfer(db: DbExecutor, workspaceId: string, id: string): Promise<void> {
   const row = await getTransactionOrThrow(db, workspaceId, id);
   if (row.type !== 'transfer') throw new ValidationError('Este lançamento não é uma transferência');
 
   await db.transaction(async (tx) => {
     if (row.transferKind === 'card_payment' && row.creditCardId && row.invoiceMonth) {
-      await tx
-        .update(transactions)
-        .set({ paid: false, paidAt: null })
-        .where(
-          and(
-            eq(transactions.workspaceId, workspaceId),
-            eq(transactions.type, 'expense'),
-            eq(transactions.creditCardId, row.creditCardId),
-            eq(transactions.invoiceMonth, row.invoiceMonth),
-          ),
-        );
+      const ofInvoice = and(
+        eq(transactions.workspaceId, workspaceId),
+        eq(transactions.creditCardId, row.creditCardId),
+        eq(transactions.invoiceMonth, row.invoiceMonth),
+      );
+      const payments = await tx
+        .select()
+        .from(transactions)
+        .where(and(ofInvoice, eq(transactions.transferKind, 'card_payment')))
+        .orderBy(asc(transactions.createdAt));
+      const purchases = await tx
+        .select()
+        .from(transactions)
+        .where(and(ofInvoice, eq(transactions.type, 'expense'), eq(transactions.paid, true)));
+      // A payment settles everything open at that moment: a purchase belongs to the payment of its
+      // paid date and, with several on the same day, to the first one made after it was registered.
+      const settledBy = (p: (typeof purchases)[number]) => {
+        const sameDay = payments.filter((t) => t.paidAt === p.paidAt);
+        const candidates = sameDay.length ? sameDay : payments;
+        return candidates.find((t) => t.createdAt >= p.createdAt) ?? candidates[candidates.length - 1];
+      };
+      const reopen = purchases.filter((p) => settledBy(p)?.id === row.id).map((p) => p.id);
+      if (reopen.length) {
+        await tx.update(transactions).set({ paid: false, paidAt: null }).where(inArray(transactions.id, reopen));
+      }
     }
     await tx.delete(transactions).where(eq(transactions.id, row.id));
   });

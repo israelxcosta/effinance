@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { PayPopover } from './pay-popover';
-import { Copy, CreditCard, Ellipsis, FastForward, FileDown, FileX, Landmark, Paperclip, Pencil, ThumbsDown, ThumbsUp, Trash2 } from 'lucide-react';
+import { Copy, CreditCard, Ellipsis, FastForward, FileDown, FileX, Landmark, Paperclip, Pencil, ThumbsDown, ThumbsUp, Trash2, Undo2 } from 'lucide-react';
 import {
   FREQUENCY_LABELS,
   TRANSACTION_ORIGIN_LABELS,
@@ -25,6 +25,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { cn } from '@/lib/utils';
+import { InvoiceRow } from '@/features/cards/invoice-row';
 import { useTransactionActions } from '../transaction-actions';
 import { transactionOrigin } from '../origin';
 
@@ -60,7 +61,7 @@ export function OriginBadge({ tx }: { tx: Transaction }) {
 }
 
 export function DueLabel({ tx }: { tx: Transaction }) {
-  if (tx.creditCardId && tx.type !== 'transfer') {
+  if (tx.creditCardId && tx.type !== 'transfer' && !tx.invoice) {
     return (
       <span className="text-xs text-muted">
         {tx.paid ? 'Fatura paga' : tx.invoiceMonth ? `Fatura ${formatMonthKey(tx.invoiceMonth, 'short')}` : 'No cartão'}
@@ -123,7 +124,12 @@ interface TransactionRowProps {
 }
 
 /** Responsive list row used across lists (payables, receivables, dashboard, statement). */
-export function TransactionRow({ tx, amount, trailing, showDue = true, muted }: TransactionRowProps) {
+export function TransactionRow(props: TransactionRowProps) {
+  const { tx } = props;
+  return tx.invoice ? <InvoiceRow tx={tx} invoice={tx.invoice} /> : <PlainRow {...props} />;
+}
+
+function PlainRow({ tx, amount, trailing, showDue = true, muted }: TransactionRowProps) {
   const actions = useTransactionActions();
   const signed = amount ?? (tx.type === 'expense' ? -tx.amount : tx.amount);
   const amountTone = tx.type === 'transfer' && amount === undefined ? 'neutral' : undefined;
@@ -228,6 +234,7 @@ export function TransactionRow({ tx, amount, trailing, showDue = true, muted }: 
 export function RowMenu({ tx, onPay }: { tx: Transaction; onPay?: () => void }) {
   const actions = useTransactionActions();
   const isCardPurchase = Boolean(tx.creditCardId) && tx.type !== 'transfer';
+  const invoicePayment = tx.transferKind === 'card_payment';
   // Every item changes data; keep the column width so rows stay aligned.
   if (actions.readOnlyReason) return <span className="size-8 shrink-0" aria-hidden />;
   return (
@@ -242,9 +249,11 @@ export function RowMenu({ tx, onPay }: { tx: Transaction; onPay?: () => void }) 
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent>
-        <DropdownMenuItem icon={<Pencil />} onSelect={() => actions.edit(tx)}>
-          Editar
-        </DropdownMenuItem>
+        {invoicePayment ? null : (
+          <DropdownMenuItem icon={<Pencil />} onSelect={() => actions.edit(tx)}>
+            Editar
+          </DropdownMenuItem>
+        )}
         {tx.type !== 'transfer' ? (
           <DropdownMenuItem icon={<Copy />} onSelect={() => actions.duplicate(tx)}>
             Duplicar
@@ -281,14 +290,10 @@ export function RowMenu({ tx, onPay }: { tx: Transaction; onPay?: () => void }) 
             Antecipar parcelas
           </DropdownMenuItem>
         ) : null}
-        {tx.transferKind !== 'card_payment' ? (
-          <>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem icon={<Trash2 />} tone="danger" onSelect={() => actions.remove(tx)}>
-              Excluir
-            </DropdownMenuItem>
-          </>
-        ) : null}
+        {invoicePayment ? null : <DropdownMenuSeparator />}
+        <DropdownMenuItem icon={invoicePayment ? <Undo2 /> : <Trash2 />} tone="danger" onSelect={() => actions.remove(tx)}>
+          {invoicePayment ? 'Desfazer pagamento' : 'Excluir'}
+        </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   );
