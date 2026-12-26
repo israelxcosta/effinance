@@ -12,4 +12,4 @@ useDefault = true
 description = "Fake passwords of the test fixtures (readable pt-BR values such as 'senha-forte-123')"
 targetRules = ["generic-api-key"]
 regexTarget = "match"
-regexes = ['''(?i)password['"]?\s*:\s*['"][a-z0-9-]*senha[a-z0-9-]*['"]''']
+regexes = ['''(?i)password['"]?\s*[:=]\s*['"][a-z0-9-]*senha[a-z0-9-]*['"]''']

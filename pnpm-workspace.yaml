@@ -39,6 +39,11 @@ overrides:
   # extracts its downloaded tools with tar.extract({ file, cwd, strip }), unchanged in tar 8; node-gyp
   # (via @electron/rebuild) never runs here (electron-builder.yml: npmRebuild: false).
   tar: ^8.1.6
+  # GHSA-mc5p-3gj7-h877 (es-toolkit <1.53.1, code injection in compat `template`): via recharts, which
+  # does not call it.
+  es-toolkit: ^1.53.1
+  # GHSA-rfgr-cjwv-66j6 (semver <7.8.6, ReDoS in range parsing): fastify and electron-builder.
+  'semver@^7': ^7.8.6
 
 # Accepted advisories (build-time only, no fixed version the dependent can use):
 auditConfig:
