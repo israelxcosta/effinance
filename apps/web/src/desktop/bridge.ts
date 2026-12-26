@@ -73,6 +73,13 @@ export interface DesktopBridge {
     connect(): Promise<DriveStatus>;
     disconnect(): Promise<DriveStatus>;
   };
+  /** Forgotten account password (the app sends no e-mail): proof of who owns the account. */
+  recovery: {
+    /** Google sign-in in the browser; the verified e-mail. */
+    withGoogle(): Promise<string>;
+    /** Whether it is the backup password saved on this computer. */
+    withBackupPassword(password: string): Promise<boolean>;
+  };
   /** Payment receipts in Documentos\\Effinance\\Comprovantes\\MM-AAAA (and the Drive when connected). */
   receipts: {
     save(input: { bytes: Uint8Array; originalName: string; dueDate: string; description: string }): Promise<SavedReceipt>;
@@ -92,6 +99,10 @@ declare global {
     effinanceDesktop?: DesktopBridge;
   }
 }
+
+/** Message of an error thrown by the shell, without Electron's prefix. */
+export const errorText = (e: unknown) =>
+  e instanceof Error ? e.message.replace(/^Error invoking remote method '[^']+': (\w*Error: )?/, '') : String(e);
 
 export function desktopBridge(): DesktopBridge {
   const bridge = typeof window === 'undefined' ? undefined : window.effinanceDesktop;

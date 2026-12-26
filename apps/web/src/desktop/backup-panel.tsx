@@ -14,6 +14,7 @@ import { Field, Input } from '@/components/ui/input';
 import { PasswordInput } from '@/features/auth/pages/login';
 import {
   desktopBridge,
+  errorText,
   type BackupEntry,
   type BackupStatus,
   type DriveStatus,
@@ -23,8 +24,6 @@ import {
 import { restoreBackup } from './runtime';
 
 const MIN_PASSWORD = 8;
-
-const errorText = (e: unknown) => (e instanceof Error ? e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : String(e));
 
 function formatSize(bytes: number) {
   return bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1).replace('.', ',')} MB`;

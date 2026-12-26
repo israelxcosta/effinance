@@ -167,7 +167,7 @@ async function boot() {
     },
     { prefix: '/api' },
   );
-  return { router, client };
+  return { router, client, db };
 }
 
 export function getDemoServer(): Promise<Booted> {

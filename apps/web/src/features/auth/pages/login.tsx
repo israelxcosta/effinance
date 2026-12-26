@@ -105,12 +105,9 @@ export default function LoginPage() {
           label="Senha"
           error={form.formState.errors.password?.message}
           aside={
-            // The desktop app sends no e-mail: a forgotten password is recovered from a backup.
-            IS_DESKTOP ? undefined : (
-              <Link to="/esqueci-senha" className="text-xs font-semibold text-brand-text hover:underline">
-                Esqueci minha senha
-              </Link>
-            )
+            <Link to="/esqueci-senha" className="text-xs font-semibold text-brand-text hover:underline">
+              Esqueci minha senha
+            </Link>
           }
         >
           <PasswordInput show={show} onToggle={() => setShow((s) => !s)} autoComplete="current-password" {...form.register('password')} />

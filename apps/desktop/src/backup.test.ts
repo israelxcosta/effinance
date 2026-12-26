@@ -105,6 +105,14 @@ describe('backup service', () => {
     await expect(service.run()).rejects.toThrow('senha do backup');
   });
 
+  it('checks the backup password for the forgotten password screen', async () => {
+    const { service } = setup();
+    expect(await service.checkPassword('')).toBe(false); // none saved yet: nothing matches
+    service.setPassword('segredo-do-backup');
+    expect(await service.checkPassword('segredo-do-backup')).toBe(true);
+    expect(await service.checkPassword('segredo-do-backu')).toBe(false);
+  });
+
   it('saves locally and on Drive, replacing today and deleting days beyond 30', async () => {
     const drive = fakeDrive([
       { id: 'd-today', name: 'effinance-backup-2026-11-25.txt', day: '2026-11-25', size: 3 },

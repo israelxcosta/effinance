@@ -95,8 +95,10 @@ por quem publica o Effinance, e vai embutido no instalador: quem usa o app nunca
 
 ## Limitações
 
-- **Senha da conta esquecida:** o app não envia e-mail. Restaure um backup e use a senha da época,
-  ou crie outra conta.
+- **Senha da conta esquecida:** em **Esqueci minha senha**, confirme com o login do Google (mesmo
+  e-mail da conta) ou com a senha do backup e crie outra. O app não envia e-mail: não há servidor, e a
+  senha de um remetente dentro do instalador ficaria exposta. Conta sem Google e sem senha do backup
+  não tem como ser recuperada.
 - **Senha do backup esquecida:** os backups antigos não abrem. Defina outra; os próximos usam a nova.
 - **Sem atualização automática:** para atualizar, instale o `.exe` novo por cima (dados e backups
   ficam). Desinstalar também mantém dados e backups.

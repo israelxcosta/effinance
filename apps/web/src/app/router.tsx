@@ -28,6 +28,8 @@ const SettingsPage = lazy(() => import('@/features/settings/pages/settings'));
 // Inlined env check: only the desktop build carries the restore screen (and the database it needs).
 const RestorePage = import.meta.env.VITE_DESKTOP === 'true' ? lazy(() => import('@/desktop/restore-page')) : () => null;
 
+const RecoverPage = import.meta.env.VITE_DESKTOP === 'true' ? lazy(() => import('@/desktop/recover-page')) : () => null;
+
 function NotFound() {
   return (
     <div className="flex flex-col items-center justify-center gap-3 py-24 text-center">
@@ -80,7 +82,7 @@ export const router = (IS_LOCAL_API ? createHashRouter : createBrowserRouter)([
     children: [
       { path: '/login', element: <LoginPage /> },
       { path: '/cadastro', element: <RegisterPage /> },
-      { path: '/esqueci-senha', element: <ForgotPasswordPage /> },
+      { path: '/esqueci-senha', element: IS_DESKTOP ? <RecoverPage /> : <ForgotPasswordPage /> },
       { path: '/redefinir-senha', element: <ResetPasswordPage /> },
       { path: '/convite/:token', element: <InvitePage /> },
       // Same screen after the token leaves the address bar (it stays in the history state).

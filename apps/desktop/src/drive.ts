@@ -14,6 +14,7 @@ const REVOKE_URL = 'https://oauth2.googleapis.com/revoke';
 const API = 'https://www.googleapis.com/drive/v3';
 const UPLOAD = 'https://www.googleapis.com/upload/drive/v3';
 export const DRIVE_SCOPES = 'openid email https://www.googleapis.com/auth/drive.file';
+export const IDENTITY_SCOPES = 'openid email';
 /** Everything the app keeps in the Drive lives under one folder: Effinance > Backups / Comprovantes. */
 export const DRIVE_ROOT_FOLDER = 'Effinance';
 export const BACKUP_FOLDER_NAME = 'Backups';
@@ -69,24 +70,45 @@ export function emailFromIdToken(idToken: string | undefined): string | null {
   }
 }
 
-export function buildAuthUrl(clientId: string, redirectUri: string, challenge: string, state: string): string {
+/**
+ * E-mail of an id_token used as proof of identity: issued by Google to this app, still valid and with
+ * the address verified. (The signature needs no check: it came straight from Google's token endpoint.)
+ */
+export function verifiedEmail(idToken: string | undefined, clientId: string, now = Date.now()): string {
+  let claims: { iss?: string; aud?: string; exp?: number; email?: string; email_verified?: boolean } = {};
+  try {
+    claims = JSON.parse(Buffer.from(idToken!.split('.')[1]!, 'base64url').toString('utf8')) as typeof claims;
+  } catch {
+    // Falls through to the check below.
+  }
+  const issued = claims.iss === 'https://accounts.google.com' || claims.iss === 'accounts.google.com';
+  if (!issued || claims.aud !== clientId || !claims.exp || claims.exp * 1000 <= now || claims.email_verified !== true || !claims.email) {
+    throw new DriveError('O Google não confirmou o seu e-mail. Tente de novo.');
+  }
+  return claims.email.trim().toLowerCase();
+}
+
+export function buildAuthUrl(clientId: string, redirectUri: string, challenge: string, state: string, purpose: 'drive' | 'identity' = 'drive'): string {
   const q = new URLSearchParams({
     client_id: clientId,
     redirect_uri: redirectUri,
     response_type: 'code',
-    scope: DRIVE_SCOPES,
+    scope: purpose === 'drive' ? DRIVE_SCOPES : IDENTITY_SCOPES,
     code_challenge: challenge,
     code_challenge_method: 'S256',
     state,
-    access_type: 'offline',
-    prompt: 'consent',
+    // Identity: a one-off sign-in with the account chosen again, no lasting access.
+    ...(purpose === 'drive' ? { access_type: 'offline', prompt: 'consent' } : { access_type: 'online', prompt: 'select_account' }),
   });
   return `${AUTH_URL}?${q}`;
 }
 
-const DONE_PAGE = `<!doctype html><meta charset="utf-8"><title>Effinance</title>
+const resultPage = (title: string) => `<!doctype html><meta charset="utf-8"><title>Effinance</title>
 <body style="font:16px system-ui;display:grid;place-items:center;height:90vh;color:#16181d">
-<div><h1 style="font-size:22px">Google Drive conectado</h1><p>Pode fechar esta aba e voltar ao Effinance.</p></div>`;
+<div><h1 style="font-size:22px">${title}</h1><p>Pode fechar esta aba e voltar ao Effinance.</p></div>`;
+const DONE_PAGE = resultPage('Google Drive conectado');
+const IDENTITY_PAGE = resultPage('E-mail confirmado');
+const DENIED_PAGE = resultPage('Login não concluído');
 
 export class GoogleDrive {
   private readonly fetch: typeof fetch;
@@ -117,11 +139,30 @@ export class GoogleDrive {
 
   /** Opens the browser for consent and waits for Google to redirect back to a local port. */
   async connect(): Promise<DriveStatus> {
+    const { tokens } = await this.authorize('drive');
+    if (!tokens.refresh_token) throw new DriveError('O Google não devolveu o acesso permanente. Tente conectar de novo.');
+    this.deps.store.updateSecrets({ driveRefreshToken: tokens.refresh_token, driveEmail: emailFromIdToken(tokens.id_token) ?? undefined });
+    this.deps.store.updateSettings({ driveFolderId: undefined, driveBackupFolderId: undefined });
+    this.remember(tokens);
+    return this.status();
+  }
+
+  /**
+   * "Esqueci minha senha": proves who owns an e-mail with a fresh Google sign-in. Asks only for the
+   * identity, keeps no token and never touches the Drive connection. Returns the verified address.
+   */
+  async verifyIdentity(): Promise<string> {
+    const { tokens, client } = await this.authorize('identity');
+    return verifiedEmail(tokens.id_token, client.id);
+  }
+
+  private async authorize(purpose: 'drive' | 'identity'): Promise<{ tokens: TokenResponse; client: { id: string; secret: string } }> {
     const client = this.client();
     if (!client) throw new DriveError('Cadastre primeiro as credenciais do Google Cloud.');
     const verifier = base64Url(randomBytes(32));
     const challenge = base64Url(createHash('sha256').update(verifier).digest());
     const state = base64Url(randomBytes(16));
+    const done = purpose === 'drive' ? DONE_PAGE : IDENTITY_PAGE;
 
     const server = createServer();
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -135,12 +176,12 @@ export class GoogleDrive {
           const error = url.searchParams.get('error');
           const got = url.searchParams.get('code');
           if (url.searchParams.get('state') !== state || (!got && !error)) return void res.writeHead(400).end('Pedido inválido.');
-          res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(error ? DONE_PAGE.replace('conectado', 'não conectado') : DONE_PAGE);
+          res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(error ? DENIED_PAGE : done);
           clearTimeout(timer);
-          if (error) reject(new DriveError(error === 'access_denied' ? 'Você não autorizou o acesso ao Google Drive.' : `O Google recusou o login (${error}).`));
+          if (error) reject(new DriveError(error === 'access_denied' ? 'Você não autorizou o acesso no Google.' : `O Google recusou o login (${error}).`));
           else resolve(got!);
         });
-        void this.deps.openExternal(buildAuthUrl(client.id, redirectUri, challenge, state));
+        void this.deps.openExternal(buildAuthUrl(client.id, redirectUri, challenge, state, purpose));
       });
       const tokens = await this.tokenRequest({
         code,
@@ -150,11 +191,7 @@ export class GoogleDrive {
         grant_type: 'authorization_code',
         code_verifier: verifier,
       });
-      if (!tokens.refresh_token) throw new DriveError('O Google não devolveu o acesso permanente. Tente conectar de novo.');
-      this.deps.store.updateSecrets({ driveRefreshToken: tokens.refresh_token, driveEmail: emailFromIdToken(tokens.id_token) ?? undefined });
-      this.deps.store.updateSettings({ driveFolderId: undefined, driveBackupFolderId: undefined });
-      this.remember(tokens);
-      return this.status();
+      return { tokens, client };
     } finally {
       server.close();
     }

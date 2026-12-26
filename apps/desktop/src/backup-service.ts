@@ -1,10 +1,14 @@
 // Backup orchestration: snapshot → encrypted text file → this computer + Google Drive, keeping the
 // last 30 days in both places. A Drive failure never loses the local copy.
 
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { RETENTION_DAYS, backupFileName, isExpired, localDay, openBackup, sealBackup, type BackupPayload } from './backup-file';
 import type { DriveFile, GoogleDrive } from './drive';
 import type { LocalBackups } from './local-backups';
 import type { Store } from './store';
+
+/** Slows down guessing the backup password in the forgotten password screen. */
+const WRONG_PASSWORD_DELAY_MS = 1500;
 
 export interface BackupStatus {
   hasPassword: boolean;
@@ -60,6 +64,15 @@ export class BackupService {
     if (password.length < MIN_PASSWORD) throw new Error(`A senha do backup precisa de pelo menos ${MIN_PASSWORD} caracteres.`);
     this.deps.store.updateSecrets({ backupPassword: password });
     return this.status();
+  }
+
+  /** "Esqueci minha senha": whoever knows the backup password could already open all the data. */
+  async checkPassword(password: string): Promise<boolean> {
+    const saved = this.deps.store.secrets().backupPassword;
+    const digest = (v: string) => createHash('sha256').update(v).digest();
+    if (saved && timingSafeEqual(digest(saved), digest(password))) return true;
+    await new Promise((resolve) => setTimeout(resolve, WRONG_PASSWORD_DELAY_MS));
+    return false;
   }
 
   /** One backup at a time (closing the window while "Fazer backup agora" runs reuses it). */

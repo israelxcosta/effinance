@@ -193,6 +193,11 @@ app.whenReady().then(async () => {
   });
   handle('drive:disconnect', () => drive.disconnect());
 
+  // Forgotten account password: Google confirms the e-mail, or the backup password proves the owner.
+  // The page then sets the new password in its own database.
+  handle('recovery:google', () => drive.verifyIdentity());
+  handle('recovery:backup-password', (password) => backup.checkPassword(stringArg(password, MAX_ARG)));
+
   // Payment receipts: Documentos\Effinance\Comprovantes\MM-AAAA and, when connected, the same
   // folders in the Google Drive (Effinance > Comprovantes > MM-AAAA). The page sends the bytes and the
   // bill's due date/description; the name and folder are built here, never taken as a path.

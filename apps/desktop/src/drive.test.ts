@@ -2,7 +2,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { BACKUP_FOLDER_NAME, buildAuthUrl, DRIVE_ROOT_FOLDER, DRIVE_SCOPES, emailFromIdToken, GoogleDrive, LEGACY_BACKUP_FOLDER } from './drive';
+import { BACKUP_FOLDER_NAME, buildAuthUrl, DRIVE_ROOT_FOLDER, DRIVE_SCOPES, emailFromIdToken, GoogleDrive, LEGACY_BACKUP_FOLDER, verifiedEmail } from './drive';
 import { Store, type Encryptor } from './store';
 
 const enc: Encryptor = {
@@ -137,6 +137,44 @@ describe('Google Drive', () => {
 
     expect(await drive.disconnect()).toEqual({ configured: true, connected: false, email: null });
     expect(google.calls.some((c) => c.url.startsWith('https://oauth2.googleapis.com/revoke?token=rt-1'))).toBe(true);
+  });
+
+  it('confirms an e-mail with a Google sign-in without touching the Drive connection', async () => {
+    const store = new Store(mkdtempSync(join(tmpdir(), 'effinance-drive-')), enc);
+    store.updateSecrets({ driveRefreshToken: 'rt-drive', driveEmail: 'eu@gmail.com' });
+    const claims = { iss: 'https://accounts.google.com', aud: CLIENT_ID, exp: Date.now() / 1000 + 600, email: 'Eu@Gmail.com', email_verified: true };
+    const token = (over = {}) => `x.${Buffer.from(JSON.stringify({ ...claims, ...over })).toString('base64url')}.y`;
+    let answer = token();
+    let deny = false;
+    const drive = new GoogleDrive({
+      store,
+      defaultClient: { id: CLIENT_ID, secret: 'GOCSPX-segredo' },
+      fetch: (async () => new Response(JSON.stringify({ access_token: 'at', refresh_token: 'nao-guardar', id_token: answer }))) as typeof fetch,
+      openExternal: async (consent) => {
+        const u = new URL(consent);
+        // Identity only: no Drive scope, no lasting access.
+        expect(u.searchParams.get('scope')).toBe('openid email');
+        expect(u.searchParams.get('access_type')).toBe('online');
+        const back = new URL(u.searchParams.get('redirect_uri')!);
+        back.searchParams.set(deny ? 'error' : 'code', deny ? 'access_denied' : 'the-code');
+        // A request without the right state is ignored.
+        expect((await fetch(`${back.origin}/?code=forjado&state=outro`)).status).toBe(400);
+        back.searchParams.set('state', u.searchParams.get('state')!);
+        await fetch(back);
+      },
+    });
+    expect(await drive.verifyIdentity()).toBe('eu@gmail.com');
+    expect(store.secrets()).toEqual({ driveRefreshToken: 'rt-drive', driveEmail: 'eu@gmail.com' });
+
+    answer = token({ email_verified: false });
+    await expect(drive.verifyIdentity()).rejects.toThrow('não confirmou o seu e-mail');
+    deny = true;
+    await expect(drive.verifyIdentity()).rejects.toThrow('não autorizou');
+
+    for (const bad of [{ aud: 'outro-app' }, { iss: 'https://evil.example' }, { exp: 1 }, { email: '' }, { email_verified: 'true' }]) {
+      expect(() => verifiedEmail(token(bad), CLIENT_ID)).toThrow('não confirmou');
+    }
+    expect(() => verifiedEmail(undefined, CLIENT_ID)).toThrow('não confirmou');
   });
 
   it('moves the old "Effinance Backups" folder (with its backups) into Effinance > Backups', async () => {
