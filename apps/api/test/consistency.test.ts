@@ -70,6 +70,29 @@ describe('numbers agree across screens', () => {
     }
   });
 
+  it('reports: the transactions opened under a subcategory add up to it', async () => {
+    const range = 'from=2026-08-01&to=2026-12-31';
+    let checked = 0;
+    for (const [type, status] of [['expense', 'all'], ['expense', 'paid'], ['income', 'all']]) {
+      const top = await get(`/reports/categories?${range}&type=${type}&status=${status}&granularity=month`);
+      const list = (q: string) => get(`/transactions?${range}&type=${type}&status=${status}&pageSize=1&${q}`);
+      for (const c of top.series) {
+        if (!c.categoryId) {
+          expect((await list('unclassified=true')).summary.total).toBe(c.total);
+          checked++;
+          continue;
+        }
+        const subs = await get(`/reports/categories?${range}&type=${type}&status=${status}&granularity=month&categoryId=${c.categoryId}`);
+        for (const s of subs.series) {
+          const rows = await list(s.categoryId ? `categoryId=${s.categoryId}` : `categoryId=${c.categoryId}&unclassified=true`);
+          expect(rows.summary.total, `${c.name} > ${s.name}`).toBe(s.total);
+          checked++;
+        }
+      }
+    }
+    expect(checked).toBeGreaterThan(20);
+  });
+
   it('each invoice in the bills is the invoice of the card screen', async () => {
     const bills = await get('/transactions?type=expense&from=2026-05-01&to=2027-02-28&cardView=invoices&pageSize=100&sort=amount_desc');
     const pages = [bills];

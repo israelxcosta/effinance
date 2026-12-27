@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, gte, ilike, inArray, isNotNull, lte, ne, not, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, gte, ilike, inArray, isNotNull, isNull, lte, ne, not, or, sql, type SQL } from 'drizzle-orm';
 import {
   buildOccurrenceDates,
   minISO,
@@ -88,6 +88,7 @@ function buildFilters(workspaceId: string, q: TransactionQuery): SQL[] {
   if (q.categoryId) {
     where.push(or(eq(transactions.categoryId, q.categoryId), eq(transactions.subcategoryId, q.categoryId))!);
   }
+  if (q.unclassified) where.push(isNull(q.categoryId ? transactions.subcategoryId : transactions.categoryId));
   if (q.contactId) where.push(eq(transactions.contactId, q.contactId));
   if (q.recurrenceKind) where.push(eq(transactions.recurrenceKind, q.recurrenceKind));
   if (q.origin) where.push(eq(transactions.origin, q.origin));
@@ -139,7 +140,7 @@ async function invoiceRows(db: DbExecutor, where: SQL | undefined, q: Transactio
   const cardMap = new Map(cards.map((c) => [c.id, c]));
   const now = today();
   // Paid/pending split an invoice by its own state; these filters pick some of its purchases.
-  const contentFilter = Boolean(q.categoryId || q.contactId || q.search || q.origin || q.recurrenceKind || q.accountId);
+  const contentFilter = Boolean(q.categoryId || q.unclassified || q.contactId || q.search || q.origin || q.recurrenceKind || q.accountId);
 
   return groups.map((g) => {
     const card = cardMap.get(g.cardId!)!;

@@ -1,6 +1,6 @@
-import { useMemo, useState } from 'react';
+import { Fragment, useMemo, useState } from 'react';
 import { Bar, CartesianGrid, ComposedChart, Line, ReferenceArea, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { ChevronRight, Layers } from 'lucide-react';
+import { ChevronDown, ChevronRight, Layers } from 'lucide-react';
 import { formatBRL, formatPercent, type CategoryType, type Granularity } from '@effinance/shared';
 import { Card, CardHeader } from '@/components/ui/card';
 import { CategoryIcon } from '@/components/ui/category-icon';
@@ -13,6 +13,8 @@ import { Badge } from '@/components/ui/badge';
 import { axisProps, moneyAxisFormatter, MoneyTooltip, SERIES_PALETTE } from '@/components/charts/chart-utils';
 import { useCategoryReport } from '../api';
 import { useTone } from '@/lib/theme';
+import { cn } from '@/lib/utils';
+import { ReportTransactions } from './report-transactions';
 
 export const GRANULARITY_OPTIONS: { value: Granularity; label: string }[] = [
   { value: 'day', label: 'Dia' },
@@ -29,6 +31,8 @@ export function CategoriesTab({ from, to }: { from: string; to: string }) {
   const [granularity, setGranularity] = useState<Granularity>('month');
   const [status, setStatus] = useState<'all' | 'paid'>('all');
   const [drill, setDrill] = useState<{ id: string; name: string } | null>(null);
+  // Rows showing the transactions behind their total ('none' = without subcategory / category).
+  const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   const report = useCategoryReport({ from, to, type, granularity, status, categoryId: drill?.id });
   const r = report.data;
   const tone = useTone();
@@ -53,6 +57,16 @@ export function CategoriesTab({ from, to }: { from: string; to: string }) {
   const names = Object.fromEntries([...series.map((s) => [s.key, s.name]), ['total', 'Total']]);
   const periodsWithData = r ? r.totals.filter((t) => t > 0).length : 0;
 
+  function openCategory(category: typeof drill) {
+    setDrill(category);
+    setOpen(new Set());
+  }
+  function toggle(key: string) {
+    const next = new Set(open);
+    if (!next.delete(key)) next.add(key);
+    setOpen(next);
+  }
+
   return (
     <div className="flex flex-col gap-4">
       <Card className="flex flex-wrap items-center justify-between gap-3 p-4">
@@ -62,7 +76,7 @@ export function CategoriesTab({ from, to }: { from: string; to: string }) {
             value={type}
             onChange={(t) => {
               setType(t);
-              setDrill(null);
+              openCategory(null);
             }}
             options={[
               { value: 'expense', label: 'Despesas' },
@@ -84,7 +98,7 @@ export function CategoriesTab({ from, to }: { from: string; to: string }) {
 
       {drill ? (
         <nav aria-label="Navegação" className="flex items-center gap-1.5 text-sm">
-          <button type="button" className="font-semibold text-brand-text hover:underline" onClick={() => setDrill(null)}>
+          <button type="button" className="font-semibold text-brand-text hover:underline" onClick={() => openCategory(null)}>
             Todas as categorias
           </button>
           <ChevronRight className="size-4 text-subtle" />
@@ -178,12 +192,16 @@ export function CategoriesTab({ from, to }: { from: string; to: string }) {
                 {[...r.series]
                   .sort((a, b) => b.total - a.total)
                   .map((s) => {
-                    const canDrill = !drill && s.categoryId;
+                    // A category opens its subcategories; a subcategory (or "Sem categoria"), its transactions.
+                    const canDrill = !drill && Boolean(s.categoryId);
+                    const key = s.categoryId ?? 'none';
+                    const expanded = !canDrill && open.has(key);
+                    const activate = () => (canDrill ? openCategory({ id: s.categoryId!, name: s.name }) : toggle(key));
                     return (
+                      <Fragment key={key}>
                       <tr
-                        key={s.categoryId ?? s.name}
-                        className={canDrill ? 'cursor-pointer border-b border-border last:border-0 hover:bg-surface-muted' : 'border-b border-border last:border-0'}
-                        onClick={() => canDrill && setDrill({ id: s.categoryId!, name: s.name })}
+                        className={cn('cursor-pointer border-b border-border hover:bg-surface-muted', expanded ? 'bg-surface-muted' : 'last:border-0')}
+                        onClick={activate}
                       >
                         <td className="px-4 py-3">
                           <span className="flex items-center gap-3">
@@ -199,8 +217,39 @@ export function CategoriesTab({ from, to }: { from: string; to: string }) {
                             <span className="w-10 text-right text-xs text-muted">{formatPercent(s.share, 0)}</span>
                           </div>
                         </td>
-                        <td className="px-4 py-3 text-subtle">{canDrill ? <ChevronRight className="size-4" /> : null}</td>
+                        <td className="px-2 py-3 text-right">
+                          <button
+                            type="button"
+                            aria-label={canDrill ? `Ver subcategorias de ${s.name}` : `${expanded ? 'Fechar' : 'Ver'} lançamentos de ${s.name}`}
+                            aria-expanded={canDrill ? undefined : expanded}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              activate();
+                            }}
+                            className="inline-flex size-8 items-center justify-center rounded-sm text-muted hover:bg-bg-subtle hover:text-fg"
+                          >
+                            {canDrill ? <ChevronRight className="size-4" /> : <ChevronDown className={cn('size-4 transition-transform', expanded && 'rotate-180')} />}
+                          </button>
+                        </td>
                       </tr>
+                      {expanded ? (
+                        <tr className="border-b border-border last:border-0">
+                          <td colSpan={5} className="p-1.5">
+                            <ReportTransactions
+                              key={`${from}:${to}:${status}`}
+                              query={{
+                                type,
+                                from,
+                                to,
+                                status,
+                                categoryId: s.categoryId ?? drill?.id,
+                                unclassified: s.categoryId ? undefined : true,
+                              }}
+                            />
+                          </td>
+                        </tr>
+                      ) : null}
+                      </Fragment>
                     );
                   })}
               </tbody>
